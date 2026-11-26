@@ -8,7 +8,7 @@ import type { DisplayConfig, SlideInstance } from '../../shared/protocol.ts';
 import type { SettingField } from '../../display/slide-api.ts';
 import { Icon } from '../icons.ts';
 import { formatDuration } from '../format.ts';
-import { Empty, Notice, explain } from '../ui.ts';
+import { ConfirmDialog, Empty, Notice, explain } from '../ui.ts';
 
 type Msg = { kind: 'error' | 'saved'; text: string };
 
@@ -48,6 +48,7 @@ export function Slides() {
   const [base, setBase] = useState<DisplayConfig | null>(null);   // last saved/loaded config
   const [draft, setDraft] = useState<SlideInstance[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<SlideInstance | null>(null);
   const [addType, setAddType] = useState('');
   const [sensorOptions, setSensorOptions] = useState<SensorOption[]>([]);
   const [msg, setMsg] = useState<Msg | null>(null);
@@ -96,8 +97,11 @@ export function Slides() {
     } finally { setSaving(false); }
   };
 
-  const remove = (s: SlideInstance) => {
-    if (confirm(`Remove "${typeOf(s.type)?.name ?? s.type}" from the rotation?`)) { setDraft(draft.filter((x) => x.id !== s.id)); setOpen(null); }
+  const remove = (s: SlideInstance) => setPendingRemove(s);
+  const confirmRemove = () => {
+    const s = pendingRemove;
+    setPendingRemove(null);
+    if (s) { setDraft(draft.filter((x) => x.id !== s.id)); setOpen(null); }
   };
 
   const add = () => {
@@ -180,5 +184,11 @@ export function Slides() {
               <button type="button" class="btn primary" data-testid="save" onClick=${save} disabled=${!dirty || !!problem || saving}>${saving ? 'Saving…' : 'Save'}</button>`}
       </div>
     </div>`}
+
+    <${ConfirmDialog} open=${pendingRemove !== null} danger=${true} confirmLabel="Remove"
+      title=${`Remove ${pendingRemove ? typeOf(pendingRemove.type)?.name ?? pendingRemove.type : 'slide'}?`}
+      onConfirm=${confirmRemove} onCancel=${() => setPendingRemove(null)}>
+      It leaves the rotation when you save. Until then you can still Discard.
+    <//>
   </div>`;
 }

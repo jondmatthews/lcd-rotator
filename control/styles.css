@@ -354,3 +354,29 @@ details.disclosure > summary:hover { background: var(--surface-2); }
 .widget-card p { margin: 0; color: var(--text-2); font-size: var(--t-sm); max-width: 52ch; }
 .steps { margin: 0; padding-left: 20px; color: var(--text-2); font-size: var(--t-sm); display: grid; gap: 2px; }
 @media (min-width: 760px) { .setting { padding: var(--s3) var(--s5); } }
+
+/* ---------- Confirm dialog (instead of the browser's confirm()) ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(3, 5, 8, 0.62);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  padding: var(--s4); padding-bottom: calc(var(--s4) + env(safe-area-inset-bottom));
+  animation: modal-fade 160ms ease-out;
+}
+.modal {
+  width: 100%; max-width: 420px; background: var(--surface-2); border: 1px solid var(--line-2);
+  border-radius: var(--r-lg); padding: var(--s5); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  animation: modal-rise 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.modal-title { margin: 0; font-size: var(--t-lg); font-weight: 600; letter-spacing: -0.01em; }
+.modal-body { margin-top: var(--s2); color: var(--text-2); font-size: var(--t-sm); }
+.modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s5); }
+.modal-actions .btn { min-height: var(--tap); justify-content: center; }
+.btn.danger.solid { background: var(--danger); border-color: transparent; color: #1a0605; font-weight: 600; }
+.btn.danger.solid:hover:not(:disabled) { background: #ff958e; }
+@media (min-width: 640px) {
+  .modal-backdrop { align-items: center; }
+}
+@keyframes modal-fade { from { opacity: 0; } }
+@keyframes modal-rise { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .modal-backdrop, .modal { animation: none; } }

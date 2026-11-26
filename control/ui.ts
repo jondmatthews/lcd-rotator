@@ -1,6 +1,7 @@
 // Shared bits of control-page UI: notices and empty states.
 import { html } from 'htm/preact';
 import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
 import { Icon } from './icons.ts';
 
 /** A calm one-line notice. Network failures read as "can't reach the server": say what to do. */
@@ -21,4 +22,41 @@ export function Empty(p: { title: string; children?: ComponentChildren }) {
 export function explain(error: string): string {
   if (/can't reach the server/.test(error)) return "Can't reach the LCD Rotator server on your Mac. Retrying…";
   return error;
+}
+
+let dialogSeq = 0;
+
+/**
+ * An in-page confirmation (never the browser's confirm()). A bottom sheet on phones, centered on
+ * desktop. Escape or a tap on the backdrop cancels; the safe action (Cancel) has focus.
+ */
+export function ConfirmDialog(p: {
+  open: boolean;
+  title: string;
+  confirmLabel: string;
+  danger?: boolean;
+  children?: ComponentChildren;
+  onConfirm(): void;
+  onCancel(): void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = useRef(`dlg-title-${++dialogSeq}`).current;
+  useEffect(() => {
+    if (!p.open) return;
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); p.onCancel(); } };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [p.open]);
+  if (!p.open) return null;
+  return html`<div class="modal-backdrop" onClick=${(e: MouseEvent) => { if (e.target === e.currentTarget) p.onCancel(); }}>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby=${titleId}>
+      <h2 class="modal-title" id=${titleId}>${p.title}</h2>
+      ${p.children && html`<div class="modal-body">${p.children}</div>`}
+      <div class="modal-actions">
+        <button type="button" class="btn" data-cancel ref=${cancelRef} onClick=${p.onCancel}>Cancel</button>
+        <button type="button" class=${`btn ${p.danger ? 'danger solid' : 'primary'}`} data-confirm onClick=${p.onConfirm}>${p.confirmLabel}</button>
+      </div>
+    </div>
+  </div>`;
 }
