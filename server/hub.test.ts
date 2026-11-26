@@ -1,0 +1,167 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { WebSocket } from 'ws';
+import { createHub, type Hub } from './hub.ts';
+import { openStore, type Store } from './store.ts';
+import type { ClientMessage, Role, ServerMessage } from '../shared/protocol.ts';
+
+let cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const c of cleanup.reverse()) await c(); cleanup = []; });
+
+async function setup(logLimit?: number): Promise<{ hub: Hub; store: Store; url: string }> {
+  const store = openStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-hub-')), 'r.db'));
+  const hub = createHub({ store, logLimit });
+  const server = http.createServer();
+  server.on('upgrade', (req, socket, head) => hub.handleUpgrade(req, socket, head));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  cleanup.push(async () => { hub.close(); await new Promise((r) => server.close(r)); store.close(); });
+  return { hub, store, url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws` };
+}
+
+interface TestClient { ws: WebSocket; messages: ServerMessage[]; send(m: ClientMessage): void; next(pred?: (m: ServerMessage) => boolean): Promise<ServerMessage> }
+
+async function connect(url: string, role?: Role): Promise<TestClient> {
+  const ws = new WebSocket(url);
+  const messages: ServerMessage[] = [];
+  const waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
+  ws.on('message', (d) => {
+    const m = JSON.parse(String(d)) as ServerMessage;
+    messages.push(m);
+    const i = waiters.findIndex((w) => w.pred(m));
+    if (i >= 0) waiters.splice(i, 1)[0]!.resolve(m);
+  });
+  await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
+  cleanup.push(async () => { ws.close(); });
+  const client: TestClient = {
+    ws, messages,
+    send: (m) => ws.send(JSON.stringify(m)),
+    next: (pred = () => true) => {
+      const seen = messages.find(pred);
+      if (seen) { messages.splice(messages.indexOf(seen), 1); return Promise.resolve(seen); }
+      return new Promise((resolve) => waiters.push({ pred, resolve: (m) => { messages.splice(messages.indexOf(m), 1); resolve(m); } }));
+    },
+  };
+  if (role) {
+    client.send({ t: 'hello', role, displayVersion: 'v', loaderVersion: '1', bootPath: 'live', viewport: [1256, 696], deviceId: 'd' });
+    await client.next((m) => m.t === 'config');
+  }
+  return client;
+}
+
+const until = async (cond: () => boolean, ms = 2000) => {
+  const end = Date.now() + ms;
+  while (!cond()) { if (Date.now() > end) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 10)); }
+};
+
+const status = (slideId: string) => ({ t: 'status', slideId, paused: false, fpsLimit: 5 } as const);
+const sensor = (id: string) => ({ id, device: 'D', name: 'N', type: 'temperature', kind: 'default', units: 'C', value: '1' });
+
+test('hello gets config', async () => {
+  const { url } = await setup();
+  const c = await connect(url);
+  c.send({ t: 'hello', role: 'device', displayVersion: 'v', loaderVersion: '1', bootPath: 'live', viewport: [1256, 696], deviceId: 'd' });
+  const m = await c.next();
+  assert.equal(m.t, 'config');
+  assert.equal(m.t === 'config' && m.config.version, 1);
+});
+
+test('messages before hello are ignored', async () => {
+  const { hub, url } = await setup();
+  const c = await connect(url);
+  c.send(status('x'));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(hub.current(), null);
+  assert.equal(hub.clients().length, 0);
+});
+
+test('preview status ignored, device status kept', async () => {
+  const { hub, url } = await setup();
+  const preview = await connect(url, 'preview');
+  const device = await connect(url, 'device');
+  preview.send(status('a'));
+  device.send(status('b'));
+  await until(() => hub.current()?.slideId === 'b');
+  preview.send(status('c'));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(hub.current()?.slideId, 'b');
+  assert.equal(hub.current()?.role, 'device');
+});
+
+test('browser status used only without a device', async () => {
+  const { hub, url } = await setup();
+  const browser = await connect(url, 'browser');
+  browser.send(status('a'));
+  await until(() => hub.current()?.slideId === 'a');
+  const device = await connect(url, 'device');
+  device.send(status('b'));
+  await until(() => hub.current()?.slideId === 'b');
+  browser.send(status('c'));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(hub.current()?.slideId, 'b');
+});
+
+test('catalog only from device', async () => {
+  const { hub, url } = await setup();
+  const preview = await connect(url, 'preview');
+  const device = await connect(url, 'device');
+  preview.send({ t: 'sensorCatalog', sensors: [sensor('p')] });
+  device.send({ t: 'sensorCatalog', sensors: [sensor('d')] });
+  await until(() => hub.catalog().length === 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(hub.catalog().map((s) => s.id), ['d']);
+});
+
+test('sendCommand reaches all registered clients', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  const preview = await connect(url, 'preview');
+  assert.equal(hub.sendCommand({ name: 'next' }), 2);
+  for (const c of [device, preview]) {
+    const m = await c.next((x) => x.t === 'command');
+    assert.deepEqual(m, { t: 'command', command: { name: 'next' } });
+  }
+});
+
+test('broadcastConfig sends current config', async () => {
+  const { hub, store, url } = await setup();
+  const device = await connect(url, 'device');
+  store.patchPrefs({ units: 'F' });
+  hub.broadcastConfig();
+  const m = await device.next((x) => x.t === 'config');
+  assert.equal(m.t === 'config' && m.config.prefs.units, 'F');
+});
+
+test('log ring buffer keeps the newest entries', async () => {
+  const { hub, url } = await setup(3);
+  const device = await connect(url, 'device');
+  for (let i = 0; i < 5; i++) device.send({ t: 'log', level: 'info', msg: `m${i}`, at: i });
+  await until(() => hub.logs().some((l) => l.msg === 'm4'));
+  assert.deepEqual(hub.logs().map((l) => l.msg), ['m2', 'm3', 'm4']);
+  assert.equal(hub.logs()[0]!.role, 'device');
+  // `at` is server receive time; logs(since) returns entries strictly after `since`.
+  const m3 = hub.logs().find((l) => l.msg === 'm3')!;
+  assert.ok(hub.logs(m3.at).every((l) => l.at > m3.at));
+  assert.ok(hub.logs(m3.at - 1).some((l) => l.msg === 'm3'));
+});
+
+test('disconnect removes client', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  assert.equal(hub.clients().length, 1);
+  device.ws.close();
+  await until(() => hub.clients().length === 0);
+});
+
+test('invalid message is logged as a warning, connection survives', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  device.ws.send('{garbage');
+  await until(() => hub.logs().some((l) => l.level === 'warn'));
+  device.send(status('ok'));
+  await until(() => hub.current()?.slideId === 'ok');
+});
