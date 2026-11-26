@@ -20,7 +20,7 @@ test('seeds defaults on first open', () => {
     { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
     { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
   ]);
-  assert.deepEqual(c.prefs, { units: 'C', clock24h: false });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
   s.close();
 });
 
@@ -68,16 +68,17 @@ test('rejects non-array and malformed slides', () => {
 
 test('patchPrefs merges and bumps version', () => {
   const s = openStore(tmpDb());
-  const c = s.patchPrefs({ units: 'F' });
-  assert.deepEqual(c.prefs, { units: 'F', clock24h: false });
+  const c = s.patchPrefs({ weatherUnits: 'F' });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
   assert.equal(c.version, 2);
   s.close();
 });
 
 test('patchPrefs rejects invalid units', () => {
   const s = openStore(tmpDb());
-  assert.throws(() => s.patchPrefs({ units: 'K' as 'C' }), StoreError);
-  assert.equal(s.getConfig().prefs.units, 'C');
+  assert.throws(() => s.patchPrefs({ sensorUnits: 'K' as 'C' }), StoreError);
+  assert.throws(() => s.patchPrefs({ weatherUnits: 'K' as 'C' }), StoreError);
+  assert.equal(s.getConfig().prefs.sensorUnits, 'C');
   s.close();
 });
 
@@ -101,7 +102,7 @@ test('migrates a v1 database (keeps slides and prefs, adds sensor state)', () =>
   const db = tmpDb();
   const s = openStore(db);
   s.setSlides([slide('keep')]);
-  s.patchPrefs({ units: 'F' });
+  s.patchPrefs({ sensorUnits: 'F' });
   s.close();
   const raw = new DatabaseSync(db);
   raw.exec("DELETE FROM meta WHERE key IN ('schema', 'sensorMap', 'hiddenDevices', 'catalog')");
@@ -109,7 +110,7 @@ test('migrates a v1 database (keeps slides and prefs, adds sensor state)', () =>
   const s2 = openStore(db);
   const c = s2.getConfig();
   assert.deepEqual(c.slides.map((x) => x.id), ['keep']);
-  assert.equal(c.prefs.units, 'F');
+  assert.equal(c.prefs.sensorUnits, 'F');
   assert.deepEqual(c.sensorMap, emptySensorMap());
   assert.deepEqual(s2.getSensorState().hiddenDevices, []);
   s2.close();
@@ -197,7 +198,7 @@ test('a live (unsaved) catalog drives the effective map without being persisted'
 test('slide saves conflict only with slide saves, not prefs or sensor changes', () => {
   const s = openStore(tmpDb());
   const sv = s.getConfig().slidesVersion;
-  s.patchPrefs({ units: 'F' });
+  s.patchPrefs({ weatherUnits: 'F' });
   s.setSensorMap({ pump: 'p1' });
   assert.doesNotThrow(() => s.setSlides([slide('a')], sv));
   assert.throws(() => s.setSlides([slide('b')], sv), StoreConflict);
@@ -213,5 +214,23 @@ test('existing v2 databases get a slidesVersion', () => {
   const s = openStore(db);
   assert.equal(typeof s.getConfig().slidesVersion, 'number');
   assert.doesNotThrow(() => s.setSlides([slide('a')], s.getConfig().slidesVersion));
+  s.close();
+});
+
+test('a v1/v2 single units preference becomes separate sensor and weather units', () => {
+  const db = tmpDb();
+  openStore(db).close();
+  const raw = new DatabaseSync(db);
+  raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ units: 'F', clock24h: true }));
+  raw.close();
+  const s = openStore(db);
+  assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true });
+  s.close();
+});
+
+test('sensor and weather units are independent; legacy {units} sets both', () => {
+  const s = openStore(tmpDb());
+  assert.deepEqual(s.patchPrefs({ sensorUnits: 'C', weatherUnits: 'F' }).prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  assert.deepEqual(s.patchPrefs({ units: 'F' } as never).prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: false });
   s.close();
 });

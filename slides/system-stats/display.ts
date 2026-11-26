@@ -19,9 +19,9 @@ const CSS = `
 `;
 
 const FORMAT: Record<SensorRole, (value: string | null, units: string, prefs: Prefs) => string> = {
-  cpuTemp: (v, u, p) => formatTemp(v, u, p.units),
-  gpuTemp: (v, u, p) => formatTemp(v, u, p.units),
-  coolant: (v, u, p) => formatTemp(v, u, p.units),
+  cpuTemp: (v, u, p) => formatTemp(v, u, p.sensorUnits),
+  gpuTemp: (v, u, p) => formatTemp(v, u, p.sensorUnits),
+  coolant: (v, u, p) => formatTemp(v, u, p.sensorUnits),
   cpuLoad: (v) => formatPercent(v),
   gpuLoad: (v) => formatPercent(v),
   pump: (v) => formatRpm(v),

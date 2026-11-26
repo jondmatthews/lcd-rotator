@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SENSOR_ROLES, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
+import { normalizePrefs, SENSOR_ROLES, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
 
 export class StoreError extends Error {}
@@ -36,7 +36,7 @@ const SEED_SLIDES: SlideInstance[] = [
   { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
   { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
 ];
-const SEED_PREFS: Prefs = { units: 'C', clock24h: false };
+const SEED_PREFS: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false };
 
 function validateSlides(slides: unknown): SlideInstance[] {
   if (!Array.isArray(slides)) throw new StoreError('slides must be an array');
@@ -60,9 +60,10 @@ function validateSlides(slides: unknown): SlideInstance[] {
 }
 
 function validatePrefs(p: Prefs): Prefs {
-  if (p.units !== 'C' && p.units !== 'F') throw new StoreError('units must be "C" or "F"');
+  if (p.sensorUnits !== 'C' && p.sensorUnits !== 'F') throw new StoreError('sensorUnits must be "C" or "F"');
+  if (p.weatherUnits !== 'C' && p.weatherUnits !== 'F') throw new StoreError('weatherUnits must be "C" or "F"');
   if (typeof p.clock24h !== 'boolean') throw new StoreError('clock24h must be a boolean');
-  return { units: p.units, clock24h: p.clock24h };
+  return { sensorUnits: p.sensorUnits, weatherUnits: p.weatherUnits, clock24h: p.clock24h };
 }
 
 export function openStore(dbPath: string): Store {
@@ -128,7 +129,7 @@ export function openStore(dbPath: string): Store {
       slides: rows.map((r) => ({
         id: r.id, type: r.type, enabled: r.enabled === 1, durationSec: r.duration_sec, settings: JSON.parse(r.settings),
       })),
-      prefs: JSON.parse(meta('prefs') ?? JSON.stringify(SEED_PREFS)),
+      prefs: normalizePrefs(json<unknown>('prefs', SEED_PREFS)),
       slidesVersion: Number(meta('slidesVersion')),
       sensorMap: effectiveMap(chosen(), catalogNow()),
     };
@@ -174,7 +175,11 @@ export function openStore(dbPath: string): Store {
     },
     hasSavedCatalog: () => json<SensorInfo[]>('catalog', []).length > 0,
     patchPrefs(p) {
-      const next = validatePrefs({ ...getConfig().prefs, ...p });
+      // A legacy {units} patch (older control page) sets both.
+      const legacy = (p as { units?: unknown }).units;
+      const both = legacy === undefined ? {} : { sensorUnits: legacy, weatherUnits: legacy };
+      const { units: _u, ...rest } = p as Partial<Prefs> & { units?: unknown };
+      const next = validatePrefs({ ...getConfig().prefs, ...both, ...rest } as Prefs);
       tx(() => { putMeta.run('prefs', JSON.stringify(next)); bump(); });
       return getConfig();
     },

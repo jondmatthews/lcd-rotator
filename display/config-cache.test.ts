@@ -9,7 +9,7 @@ const cfg: DisplayConfig = {
   version: 3,
   slidesVersion: 2,
   slides: [{ id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} }],
-  prefs: { units: 'C', clock24h: true },
+  prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: true },
   sensorMap: emptySensorMap(),
 };
 const storage = () => new Window().localStorage as unknown as Storage;

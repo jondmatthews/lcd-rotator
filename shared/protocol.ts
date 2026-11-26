@@ -2,7 +2,8 @@
 
 export type Role = 'device' | 'preview' | 'browser';
 export type BootPath = 'live' | 'script-src' | 'cached' | 'dev';
-export interface Prefs { units: 'C' | 'F'; clock24h: boolean }
+/** sensorUnits: PC sensor temperatures (stats slide, Sensors page). weatherUnits: the clock slide's weather. */
+export interface Prefs { sensorUnits: 'C' | 'F'; weatherUnits: 'C' | 'F'; clock24h: boolean }
 export interface SlideInstance {
   id: string;
   type: string;
@@ -99,4 +100,17 @@ export function parseCommand(v: unknown): Command | null {
     default:
       return null;
   }
+}
+
+const unit = (v: unknown): 'C' | 'F' | undefined => (v === 'C' || v === 'F' ? v : undefined);
+
+/** Prefs from any version: the current shape, or the older single `units` (which applied to both). */
+export function normalizePrefs(raw: unknown): Prefs {
+  const p = isObj(raw) ? raw : {};
+  const legacy = unit(p.units);
+  return {
+    sensorUnits: unit(p.sensorUnits) ?? legacy ?? 'C',
+    weatherUnits: unit(p.weatherUnits) ?? legacy ?? 'C',
+    clock24h: p.clock24h === true,
+  };
 }

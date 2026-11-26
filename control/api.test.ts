@@ -32,7 +32,7 @@ test('command, prefs, geocode and logs hit the right routes', async () => {
   const { f, calls } = fakeFetch(() => new Response('[]'));
   const api = createApi(f, 'http://host:8787');
   await api.command({ name: 'pause' });
-  await api.patchPrefs({ units: 'F' });
+  await api.patchPrefs({ weatherUnits: 'F' });
   await api.geocode('Ann Arbor');
   await api.getLogs(42);
   assert.deepEqual(calls.map((c) => `${c.init?.method ?? 'GET'} ${c.url}`), [

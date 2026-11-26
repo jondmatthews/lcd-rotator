@@ -133,10 +133,10 @@ test('sendCommand reaches all registered clients', async () => {
 test('broadcastConfig sends current config', async () => {
   const { hub, store, url } = await setup();
   const device = await connect(url, 'device');
-  store.patchPrefs({ units: 'F' });
+  store.patchPrefs({ weatherUnits: 'F' });
   hub.broadcastConfig();
   const m = await device.next((x) => x.t === 'config');
-  assert.equal(m.t === 'config' && m.config.prefs.units, 'F');
+  assert.equal(m.t === 'config' && m.config.prefs.weatherUnits, 'F');
 });
 
 test('log ring buffer keeps the newest entries', async () => {

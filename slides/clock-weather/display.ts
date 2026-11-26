@@ -74,7 +74,7 @@ const clockWeather: SlideModule = {
       const loc = locationOf(settings);
       if (!loc) { last = null; renderWeather(); return; }
       try {
-        const r = await ctx.api(`/weather?lat=${loc.lat}&lon=${loc.lon}&units=${prefs.units}`);
+        const r = await ctx.api(`/weather?lat=${loc.lat}&lon=${loc.lon}&units=${prefs.weatherUnits}`);
         const w = r.ok ? ((await r.json()) as Weather) : null;
         if (mine !== request) return;   // a newer request (location/units changed) owns the row now
         if (w) last = w;                // on failure keep the last value
@@ -97,7 +97,7 @@ const clockWeather: SlideModule = {
         win.clearInterval(weatherTimer); weatherTimer = undefined;
       },
       update(s, p) {
-        const unitsChanged = p.units !== prefs.units;
+        const unitsChanged = p.weatherUnits !== prefs.weatherUnits;
         const locChanged = JSON.stringify(locationOf(s)) !== JSON.stringify(locationOf(settings));
         settings = s; prefs = p;
         render();

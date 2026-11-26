@@ -37,9 +37,14 @@ export function Settings() {
       <div class="card-head"><span class="eyebrow">On the LCD</span></div>
       <div class="rows">
         <div class="setting">
-          <div><div class="setting-label">Temperature</div><div class="setting-sub">Sensors and weather</div></div>
-          <span class="seg" role="group" aria-label="Temperature units">
-            ${seg(prefs?.units === 'C', '°C', () => set({ units: 'C' }))}${seg(prefs?.units === 'F', '°F', () => set({ units: 'F' }))}</span>
+          <div><div class="setting-label">PC sensors</div><div class="setting-sub">CPU, GPU and coolant temperatures</div></div>
+          <span class="seg" role="group" aria-label="Sensor temperature units">
+            ${seg(prefs?.sensorUnits === 'C', '°C', () => set({ sensorUnits: 'C' }))}${seg(prefs?.sensorUnits === 'F', '°F', () => set({ sensorUnits: 'F' }))}</span>
+        </div>
+        <div class="setting">
+          <div><div class="setting-label">Weather</div><div class="setting-sub">Temperature on the clock slide</div></div>
+          <span class="seg" role="group" aria-label="Weather temperature units">
+            ${seg(prefs?.weatherUnits === 'C', '°C', () => set({ weatherUnits: 'C' }))}${seg(prefs?.weatherUnits === 'F', '°F', () => set({ weatherUnits: 'F' }))}</span>
         </div>
         <div class="setting">
           <div><div class="setting-label">Clock</div><div class="setting-sub num">${prefs ? formatClock(now, prefs.clock24h) : '—'}</div></div>

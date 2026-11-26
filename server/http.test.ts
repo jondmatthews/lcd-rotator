@@ -109,10 +109,10 @@ test('PUT /api/slides valid → 200 and connected display gets new config', asyn
 
 test('PATCH /api/prefs validates', async () => {
   const { base } = await setup();
-  assert.equal((await fetch(base + '/api/prefs', { ...json({ units: 'K' }), method: 'PATCH' })).status, 400);
-  const ok = await fetch(base + '/api/prefs', { ...json({ units: 'F' }), method: 'PATCH' });
+  assert.equal((await fetch(base + '/api/prefs', { ...json({ weatherUnits: 'K' }), method: 'PATCH' })).status, 400);
+  const ok = await fetch(base + '/api/prefs', { ...json({ weatherUnits: 'F' }), method: 'PATCH' });
   assert.equal(ok.status, 200);
-  assert.equal((await ok.json()).prefs.units, 'F');
+  assert.equal((await ok.json()).prefs.weatherUnits, 'F');
 });
 
 test('POST /api/commands rejects unknown and reports reach', async () => {
@@ -296,7 +296,7 @@ test('/api/sensors shows live values from the LCD over the saved snapshot', asyn
 test('a prefs change between loading and saving slides is not a conflict', async () => {
   const { base } = await setup();
   const { config } = await (await fetch(base + '/api/state')).json();
-  await fetch(base + '/api/prefs', { ...json({ units: 'F' }), method: 'PATCH' });
+  await fetch(base + '/api/prefs', { ...json({ sensorUnits: 'F' }), method: 'PATCH' });
   const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
   const r = await fetch(base + '/api/slides', json({ version: config.slidesVersion, slides: [s] }));
   assert.equal(r.status, 200);

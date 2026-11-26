@@ -57,7 +57,7 @@ export function Sensors(props: { apiImpl?: Api; pollMs?: number }) {
   const st = usePoll(() => api.getSensors(), props.pollMs ?? 2000);
   // °C/°F preference for the readings; quietly falls back to °C if the state can't be read.
   const prefs = usePoll(async () => (await api.getState()).config.prefs, Math.max(props.pollMs ?? 2000, 10_000));
-  const units: Units = prefs.data?.units ?? 'C';
+  const units: Units = prefs.data?.sensorUnits ?? 'C';
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>) => {
     try { await fn(); setError(null); st.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
