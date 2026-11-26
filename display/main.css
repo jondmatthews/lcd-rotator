@@ -1,14 +1,24 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
 #app {
-  --fg: #f3f4f6;
-  --muted: #9ca3af;
+  /* Slide palette ("Instrument"): true black so the panel edge disappears behind the glass,
+     white numerals, two quiet accents. Every text colour here is at least 4.5:1 on --bg. */
+  --bg: #000;
+  --fg: #f4f6f8;
+  --muted: #8b95a5;      /* labels, dates, secondary values (6.9:1) */
+  --faint: #7d8796;      /* scale labels (5.6:1) */
+  --rule: #222a34;       /* dividers */
+  --track: #1d252e;      /* empty part of a gauge: dim, but must survive the glass */
+  --tick: #343d48;       /* minor scale ticks */
+  --tick-major: #586371; /* major scale ticks */
+  --load: #3dd6c4;       /* machine: load arcs and load numbers */
+  --warm: #ffb547;       /* outside world: weather icon, time of day */
   --accent: #59c2ff;
   position: relative;
   width: 1256px;
   height: 696px;
   overflow: hidden;
   color: var(--fg);
-  background: #05070b;
+  background: var(--bg);
   font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
 }
 #app .slide, #app #nothing {
