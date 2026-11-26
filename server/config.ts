@@ -10,6 +10,8 @@ export interface AppConfig {
   controlIndexPath: string;
   controlDistDir: string;
   geocodeUrl: string;
+  /** ffmpeg for background images (FFMPEG_PATH; default: the one on PATH) */
+  ffmpegPath: string;
 }
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -29,6 +31,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     widgetPackagePath: path.join(repoRoot, 'dist/widget/lcd-rotator.icuewidget'),
     controlIndexPath: path.join(repoRoot, 'control/index.html'),
     controlDistDir: path.join(repoRoot, 'dist/control'),
+    ffmpegPath: env.FFMPEG_PATH ?? 'ffmpeg',
     geocodeUrl: (env.OPEN_METEO_GEOCODE_URL ?? 'https://geocoding-api.open-meteo.com').replace(/\/+$/, ''),
   };
 }
