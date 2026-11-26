@@ -1,0 +1,46 @@
+// The contract every slide type implements. See slides/README.md.
+import type { Logger } from './log.ts';
+import type { Prefs } from '../shared/protocol.ts';
+
+export type SettingKind = 'text' | 'number' | 'boolean' | 'select' | 'sensor' | 'location' | 'playlist' | 'duration';
+
+export interface SettingField {
+  key: string;
+  label: string;
+  kind: SettingKind;
+  default: unknown;
+  options?: { value: string; label: string }[];
+  min?: number;
+  max?: number;
+}
+
+export interface SlideContext {
+  settings: Record<string, unknown>;
+  prefs: Prefs;
+  sensors: { value(id: string): string | null; onChange(cb: () => void): () => void };
+  /** fetch() against this slide type's own server part: `${server}/api/slides/${type}${path}` */
+  api(path: string, init?: RequestInit): Promise<Response>;
+  /** self-timed slides call this when they're finished */
+  done(): void;
+  log: Logger;
+  now(): number;
+}
+
+export interface MountedSlide {
+  show(): void;
+  hide(): void;
+  update(settings: Record<string, unknown>, prefs: Prefs): void;
+  destroy(): void;
+  /** iCUE.fpsLimit wanted while visible (default 5) */
+  fps?: number;
+  /** true: rotation waits for ctx.done() instead of the slide's duration */
+  selfTimed?: boolean;
+}
+
+export interface SlideModule {
+  type: string;
+  name: string;
+  version: string;
+  settings: SettingField[];
+  mount(root: HTMLElement, ctx: SlideContext): MountedSlide;
+}

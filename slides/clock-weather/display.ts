@@ -1,0 +1,60 @@
+import type { MountedSlide, SlideContext, SlideModule } from '../../display/slide-api.ts';
+import type { Prefs } from '../../shared/protocol.ts';
+
+const CSS = `
+.cw { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 72px; }
+.cw-time { font-size: 260px; font-weight: 200; line-height: 1; letter-spacing: -6px; font-variant-numeric: tabular-nums; }
+.cw-ampm { font-size: 64px; font-weight: 300; margin-left: 18px; letter-spacing: 0; color: var(--muted); }
+.cw-date { font-size: 44px; font-weight: 400; color: var(--muted); margin-top: 8px; }
+.cw-weather { position: absolute; right: 72px; bottom: 56px; font-size: 40px; color: var(--muted); }
+`;
+
+function formatTime(d: Date, clock24h: boolean): { time: string; ampm: string } {
+  const m = String(d.getMinutes()).padStart(2, '0');
+  if (clock24h) return { time: `${String(d.getHours()).padStart(2, '0')}:${m}`, ampm: '' };
+  const h = d.getHours() % 12 || 12;
+  return { time: `${h}:${m}`, ampm: d.getHours() < 12 ? 'AM' : 'PM' };
+}
+
+const clockWeather: SlideModule = {
+  type: 'clock-weather',
+  name: 'Clock & weather',
+  version: '1.0.0',
+  settings: [],
+  mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
+    const doc = root.ownerDocument;
+    const win = doc.defaultView!;
+    let prefs: Prefs = ctx.prefs;
+    let timer: number | undefined;
+
+    root.innerHTML = `<style>${CSS}</style><div class="cw">
+      <div><span class="cw-time"></span><span class="cw-ampm"></span></div>
+      <div class="cw-date"></div>
+      <div class="cw-weather">—</div>
+    </div>`;
+    const $ = (sel: string) => root.querySelector(sel) as HTMLElement;
+
+    const render = () => {
+      const d = new Date(ctx.now());
+      const { time, ampm } = formatTime(d, prefs.clock24h);
+      $('.cw-time').textContent = time;
+      $('.cw-ampm').textContent = ampm;
+      $('.cw-date').textContent = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    };
+    render();
+
+    return {
+      fps: 5,
+      show() {
+        render();
+        win.clearInterval(timer);
+        timer = win.setInterval(render, 1000);
+      },
+      hide() { win.clearInterval(timer); timer = undefined; },
+      update(_settings, p) { prefs = p; render(); },
+      destroy() { win.clearInterval(timer); root.innerHTML = ''; },
+    };
+  },
+};
+
+export default clockWeather;
