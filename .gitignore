@@ -7,3 +7,5 @@ data/
 # spike: generated artifacts (regenerate with ffmpeg / icuewidget package)
 spike/server/results/
 spike/server/public/videos/
+.superpowers/
+display/slides.generated.ts

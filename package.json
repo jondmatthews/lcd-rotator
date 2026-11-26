@@ -1,0 +1,31 @@
+{
+  "name": "lcd-rotator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "node --test \"shared/**/*.test.ts\" \"server/**/*.test.ts\" \"display/**/*.test.ts\" \"slides/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "gen:slides": "node scripts/gen-slides.mjs",
+    "build:display": "npm run gen:slides && node scripts/build-display.mjs",
+    "start": "npm run build:display && node server/main.ts",
+    "dev": "npm run gen:slides && node scripts/build-display.mjs --watch & node --watch server/main.ts",
+    "package:widget": "node scripts/package-widget.mjs",
+    "smoke": "npm run build:display && npm run package:widget && node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "icuewidget-cli": "^0.5.2",
+    "puppeteer-core": "^25.19.0",
+    "typescript": "^7.0.2"
+  }
+}
