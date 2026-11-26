@@ -1,0 +1,147 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { WebSocket } from 'ws';
+import { createServer } from './http.ts';
+import { createHub } from './hub.ts';
+import { openStore, type Store } from './store.ts';
+import { loadConfig } from './config.ts';
+import type { BundleSource } from './bundle.ts';
+import type { ServerMessage } from '../shared/protocol.ts';
+
+let cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const c of cleanup.reverse()) await c(); cleanup = []; });
+
+function fakeBundle(initial: { version: string; code: string } | null): BundleSource & { set(b: { version: string; code: string }): void } {
+  let cur = initial;
+  const cbs: (() => void)[] = [];
+  return { current: () => cur, onChange: (cb) => { cbs.push(cb); }, close() {}, set(b) { cur = b; cbs.forEach((c) => c()); } };
+}
+
+async function setup(bundle = fakeBundle(null)): Promise<{ base: string; store: Store; tmp: string }> {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-http-'));
+  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0' }), widgetPackagePath: path.join(tmp, 'w.icuewidget') };
+  const store = openStore(path.join(tmp, 'r.db'));
+  const hub = createHub({ store });
+  const server = createServer({ config, store, hub, bundle });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  cleanup.push(async () => { hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); store.close(); });
+  return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, tmp };
+}
+
+const json = (body: unknown) => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+test('CORS headers on every response, including 404 and OPTIONS', async () => {
+  const { base } = await setup();
+  for (const [p, init, status] of [['/nope', {}, 404], ['/api/commands', { method: 'OPTIONS' }, 204], ['/api/state', {}, 200]] as const) {
+    const r = await fetch(base + p, init);
+    assert.equal(r.status, status, p);
+    assert.equal(r.headers.get('access-control-allow-origin'), '*');
+    assert.equal(r.headers.get('access-control-allow-private-network'), 'true');
+  }
+});
+
+test('manifest is 503 without a bundle, then reflects the bundle version', async () => {
+  const bundle = fakeBundle(null);
+  const { base } = await setup(bundle);
+  assert.equal((await fetch(base + '/display/manifest.json')).status, 503);
+  assert.equal((await fetch(base + '/display/display.js')).status, 503);
+  bundle.set({ version: 'abc123', code: 'window.x=1' });
+  const m = await (await fetch(base + '/display/manifest.json')).json();
+  assert.equal(m.version, 'abc123');
+  assert.match(m.url, /abc123/);
+  const js = await fetch(base + '/display/display.js');
+  assert.equal(js.headers.get('content-type'), 'text/javascript; charset=utf-8');
+  assert.equal(js.headers.get('cache-control'), 'no-store');
+  assert.equal(await js.text(), 'window.x=1');
+});
+
+test('PUT /api/slides with invalid JSON is 400', async () => {
+  const { base, store } = await setup();
+  const r = await fetch(base + '/api/slides', { method: 'PUT', body: '{nope' });
+  assert.equal(r.status, 400);
+  assert.ok((await r.json()).error);
+  assert.equal(store.getConfig().version, 1);
+});
+
+test('PUT /api/slides with duplicate ids is 400 and store unchanged', async () => {
+  const { base, store } = await setup();
+  const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
+  const r = await fetch(base + '/api/slides', json([s, s]));
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /duplicate/);
+  assert.equal(store.getConfig().version, 1);
+});
+
+test('PUT /api/slides valid → 200 and connected display gets new config', async () => {
+  const { base } = await setup();
+  const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  await new Promise((r) => ws.once('open', r));
+  cleanup.push(async () => { ws.close(); });
+  const configs: ServerMessage[] = [];
+  ws.on('message', (d) => configs.push(JSON.parse(String(d))));
+  ws.send(JSON.stringify({ t: 'hello', role: 'device', displayVersion: 'v', loaderVersion: '1', bootPath: 'live', viewport: [1256, 696], deviceId: null }));
+  const s = { id: 'only', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
+  const r = await fetch(base + '/api/slides', json([s]));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).version, 2);
+  const end = Date.now() + 2000;
+  while (!configs.some((m) => m.t === 'config' && m.config.version === 2)) {
+    if (Date.now() > end) throw new Error('no config broadcast');
+    await new Promise((res) => setTimeout(res, 10));
+  }
+});
+
+test('PATCH /api/prefs validates', async () => {
+  const { base } = await setup();
+  assert.equal((await fetch(base + '/api/prefs', { ...json({ units: 'K' }), method: 'PATCH' })).status, 400);
+  const ok = await fetch(base + '/api/prefs', { ...json({ units: 'F' }), method: 'PATCH' });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).prefs.units, 'F');
+});
+
+test('POST /api/commands rejects unknown and reports reach', async () => {
+  const { base } = await setup();
+  const bad = await fetch(base + '/api/commands', { ...json({ name: 'explode' }), method: 'POST' });
+  assert.equal(bad.status, 400);
+  const ok = await fetch(base + '/api/commands', { ...json({ name: 'next' }), method: 'POST' });
+  assert.deepEqual(await ok.json(), { reached: 0 });
+});
+
+test('body over 1 MB is 413', async () => {
+  const { base } = await setup();
+  const r = await fetch(base + '/api/slides', { method: 'PUT', body: 'x'.repeat(1024 * 1024 + 10) });
+  assert.equal(r.status, 413);
+});
+
+test('GET /api/state, /api/logs, /api/sensors', async () => {
+  const { base } = await setup();
+  const state = await (await fetch(base + '/api/state')).json();
+  assert.equal(state.config.version, 1);
+  assert.deepEqual(state.clients, []);
+  assert.equal(state.current, null);
+  assert.equal(state.displayVersion, null);
+  assert.deepEqual(await (await fetch(base + '/api/logs?since=0')).json(), []);
+  assert.deepEqual(await (await fetch(base + '/api/sensors')).json(), []);
+});
+
+test('widget download is 404 when missing and an attachment when present', async () => {
+  const { base, tmp } = await setup();
+  assert.equal((await fetch(base + '/widget/lcd-rotator.icuewidget')).status, 404);
+  fs.writeFileSync(path.join(tmp, 'w.icuewidget'), 'PK');
+  const r = await fetch(base + '/widget/lcd-rotator.icuewidget');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-disposition') ?? '', /attachment/);
+});
+
+test('root and dev pages are HTML', async () => {
+  const { base } = await setup();
+  for (const p of ['/', '/dev']) {
+    const r = await fetch(base + p);
+    assert.equal(r.status, 200, p);
+    assert.match(r.headers.get('content-type') ?? '', /text\/html/);
+  }
+});
