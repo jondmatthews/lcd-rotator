@@ -80,6 +80,7 @@ A throwaway probe widget (`spike/`) was run on the Titan's LCD. Findings:
 | Runtime | QtWebEngine 6.9.3 / Chromium 130, page loaded from `file:///C:/Users/<user>/AppData/Roaming/Corsair/CUE5/html_widgets/<id path>/index.html` |
 | Device type | `pump_dashboard_lcd` (validator requires `min_app_version` ≥ 5.54, `min_framework_version` ≥ 1.10.0) |
 | Usable area | **1256×696** CSS px at 1× (screen 1280×720; iCUE insets 12 px each side). Full area visible, no scaling. |
+| Inline `<script>` with fetched bundle text | **Works on device** — the loader's live path and cached path both boot this way (2026-11-26). |
 | Classic `<script src="http://server/…">` | Works. Runs **in the widget's context**: sees `window.plugins.Sensorsdataprovider` and `iCUE`. |
 | Dynamic `import("http://server/….mjs")` | Works, same context, sees plugins. |
 | iframe of server page | Works; `postMessage` round-trip works; iframe cannot see plugins (cross-origin). Not needed. |
@@ -89,11 +90,11 @@ A throwaway probe widget (`spike/`) was run on the Titan's LCD. Findings:
 | Video: H.264, HEVC | **Do not play** (`canPlayType` = "no", MediaError 4). |
 | Video: VP9, VP8, AV1 (WebM and MP4) | Play at 1280×720. |
 | Render rate | rAF ran ~34 fps; video looked smooth to Jon. `iCUE.fpsLimit` reported 10. |
-| `iCUE.fpsLimit` | **Writable at runtime** — another installed widget sets `iCUE.fpsLimit = 15` / `5`. Max accepted value is unverified. |
+| `iCUE.fpsLimit` | **Writable at runtime; accepts at least 60** (read back 5, 30 and 60 on 2026-11-26). Test card at 30 and 60 looked smooth to Jon. |
 | Sensors | 65 sensors, ~77 value-change events/sec. Kinds are mostly `default`, so sensors must be matched by device/name, not kind. Key ones: `iCUE LINK TITAN II: Coolant Temp` (°C), `iCUE LINK TITAN II: Pump` (RPM), `AMD Ryzen 9 9900X / Package` (kind `package`), `AMD Ryzen 9 9900X / Load`, `NVIDIA GeForce RTX 4070 Ti SUPER / Load` (kind `gpu-load`) and `Temp #1..#3`. Some sensors appear twice — once with an empty device name and empty value (stale) and once populated. |
-| Sensor API | Raw plugin with `asyncResponse(requestId, value)`; string request IDs worked. `sensorValueChanged(id, value)` delivers values as strings. |
+| Sensor API | Raw plugin with `asyncResponse(requestId, value)`. **Use numeric request IDs** — with string IDs ("r1") the device returned no sensors (2026-11-26); the probe had silently fallen back to numbers. `sensorValueChanged(id, value)` delivers values as strings. |
 | `onICUEInitialized` | **Did not fire** in the probe; the 3 s fallback timer started it. Properties (`serverUrl`) and the sensor plugin were available anyway. |
-| Preview instance | iCUE runs a **second copy** in its settings preview (`iCUE.isPreview === true`, 472×262) at the same time, same `deviceId`. |
+| Preview instance | iCUE runs a **second copy** in its settings preview (`iCUE.isPreview === true`, 472×262) at the same time, same `deviceId`. Opening/closing the widget's settings **restarts both copies** (device included; back live in ~1 s). After an iCUE restart the preview copy wasn't running until settings were opened. |
 | `localStorage` | Works. Docs say `data:` and `blob:` URLs are always blocked. |
 | Platform | Widget runs only on Windows; development happens on Jon's Mac (ssh from the PC). |
 
@@ -200,7 +201,7 @@ Runs inside the widget page, 1256×696, targets Chromium 130.
 - **Frame rate.** Sets `iCUE.fpsLimit` per slide: high for video (target 30, clamped to whatever
   max is found on device), low for static slides (5 is enough for a clock with seconds; stats ≈ 5).
 - **Transitions.** Short crossfade between slides. Keep it cheap.
-- **Sensors.** Uses the raw `Sensorsdataprovider` plugin with string request IDs (verified), subscribes
+- **Sensors.** Uses the raw `Sensorsdataprovider` plugin with numeric request IDs (verified), subscribes
   to `sensorValueChanged`, and reads mapped sensor IDs from config. Values arrive as strings and are
   parsed. Display updates are throttled (≈1 Hz is plenty for numbers).
 - **Slides:**
@@ -326,14 +327,15 @@ hand-off points**: (a) the loader + diagnostics channel, which also answers item
 (b) v1 feature-complete; (c) a soak run over several days for item 3. Each new `.icuewidget` is
 downloadable from the server's root page.
 
-1. Highest `iCUE.fpsLimit` the device honors (try 30 and 60), and whether raising it changes
-   video smoothness on the LCD.
-2. Running the cached bundle from `localStorage` when the server is down (inline `<script>` text and/or
-   `new Function`) under the widget's `file://` page.
+1. ~~Highest `iCUE.fpsLimit`~~ — **resolved (a):** accepts at least 60; 30 and 60 look smooth. Video uses 30.
+2. ~~Running the cached bundle~~ — **resolved (a):** inline `<script>` text runs; with the server down and
+   iCUE restarted the LCD came back on the cached bundle, then reconnected when the server returned.
 3. Behavior over days: memory growth of a long-running video page (consider a scheduled self-reload,
-   e.g. nightly, if memory grows).
-4. What happens to the widget instance when iCUE's settings preview opens/closes (does the device
-   instance restart?).
+   e.g. nightly, if memory grows). Note: `performance.memory` on the device is bucketed to 10 MB steps,
+   so the soak run needs another signal (e.g. DOM node count, a heartbeat of decoded-frame counts).
+4. ~~Preview open/close~~ — **resolved (a):** it restarts both copies; harmless (live again in ~1 s).
+5. Start-up with the server unreachable shows ~8 s of black before the cached bundle runs (3 s start
+   delay + 5 s fetch timeout). Consider trying the cache first and upgrading to live in the background.
 
 ## Left to the builder
 
