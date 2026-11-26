@@ -113,6 +113,10 @@ test('PATCH /api/prefs validates', async () => {
   const ok = await fetch(base + '/api/prefs', { ...json({ weatherUnits: 'F' }), method: 'PATCH' });
   assert.equal(ok.status, 200);
   assert.equal((await ok.json()).prefs.weatherUnits, 'F');
+  assert.equal((await fetch(base + '/api/prefs', { ...json({ theme: 'neon' }), method: 'PATCH' })).status, 400);
+  const themed = await fetch(base + '/api/prefs', { ...json({ theme: 'signal' }), method: 'PATCH' });
+  assert.equal(themed.status, 200);
+  assert.equal((await themed.json()).prefs.theme, 'signal');
 });
 
 test('POST /api/commands rejects unknown and reports reach', async () => {

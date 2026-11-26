@@ -1,9 +1,10 @@
 // Messages and config shared by the server and the display bundle.
+import { DEFAULT_THEME, isTheme, type Theme } from './themes.ts';
 
 export type Role = 'device' | 'preview' | 'browser';
 export type BootPath = 'live' | 'script-src' | 'cached' | 'dev';
-/** sensorUnits: PC sensor temperatures (stats slide, Sensors page). weatherUnits: the clock slide's weather. */
-export interface Prefs { sensorUnits: 'C' | 'F'; weatherUnits: 'C' | 'F'; clock24h: boolean }
+/** sensorUnits: PC sensor temperatures (stats slide, Sensors page). weatherUnits: the clock slide's weather. theme: every slide's look. */
+export interface Prefs { sensorUnits: 'C' | 'F'; weatherUnits: 'C' | 'F'; clock24h: boolean; theme: Theme }
 export interface SlideInstance {
   id: string;
   type: string;
@@ -112,5 +113,6 @@ export function normalizePrefs(raw: unknown): Prefs {
     sensorUnits: unit(p.sensorUnits) ?? legacy ?? 'C',
     weatherUnits: unit(p.weatherUnits) ?? legacy ?? 'C',
     clock24h: p.clock24h === true,
+    theme: isTheme(p.theme) ? p.theme : DEFAULT_THEME,   // configs saved before themes have none
   };
 }

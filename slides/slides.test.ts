@@ -46,7 +46,7 @@ function mountClock(prefs: Prefs, at: Date) {
 }
 
 test('clock-weather renders a time', () => {
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, new Date(2026, 10, 25, 15, 5));
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, new Date(2026, 10, 25, 15, 5));
   assert.match(root.textContent ?? '', /\d{1,2}:\d{2}/);
   assert.match(root.textContent ?? '', /3:05/);
   assert.equal(slide.fps, 5);
@@ -54,14 +54,14 @@ test('clock-weather renders a time', () => {
 });
 
 test('clock-weather honors clock24h', () => {
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: true }, new Date(2026, 10, 25, 15, 5));
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' }, new Date(2026, 10, 25, 15, 5));
   assert.match(root.textContent ?? '', /15:05/);
   slide.hide(); slide.destroy(); win.close();
 });
 
 test('clock-weather update() switches format without remount', () => {
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, new Date(2026, 10, 25, 15, 5));
-  slide.update({}, { sensorUnits: 'C', weatherUnits: 'C', clock24h: true });
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, new Date(2026, 10, 25, 15, 5));
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' });
   assert.match(root.textContent ?? '', /15:05/);
   slide.hide(); slide.destroy(); win.close();
 });
@@ -71,7 +71,7 @@ test('test-card fps follows its setting', () => {
   assert.deepEqual(mod.settings.find((s) => s.key === 'fps')?.default, 30);
   const win = new Window();
   const root = win.document.createElement('section') as unknown as HTMLElement;
-  const ctx = { settings: { fps: 45 }, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, now: () => 0 } as unknown as SlideContext;
+  const ctx = { settings: { fps: 45 }, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, now: () => 0 } as unknown as SlideContext;
   const slide = mod.mount(root, ctx);
   assert.equal(slide.fps, 45);
   slide.update({ fps: 20 }, ctx.prefs);
@@ -86,7 +86,7 @@ function testCardHarness(settings: Record<string, unknown>) {
   let seq = 0;
   (win as any).requestAnimationFrame = () => { seq++; pending.add(seq); return seq; };
   (win as any).cancelAnimationFrame = (id: number) => { pending.delete(id); };
-  const ctx = { settings, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, now: () => 0 } as unknown as SlideContext;
+  const ctx = { settings, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, now: () => 0 } as unknown as SlideContext;
   const slide = registry.get('test-card')!.mount(root, ctx);
   return { win, slide, pending, ctx };
 }
@@ -121,7 +121,7 @@ function mountWeather(opts: { location?: unknown; api: (path: string) => Promise
   const calls: string[] = [];
   const ctx = {
     settings: opts.location === undefined ? {} : { location: opts.location },
-    prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false } as Prefs,
+    prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' } as Prefs,
     now: () => opts.now ?? Date.now(),
     sensors: { value: () => null, onChange: () => () => {} },
     api: (p: string) => { calls.push(p); return opts.api(p); },
@@ -184,7 +184,7 @@ test('clock-weather: a stale value shows its age', async () => {
 });
 
 // ---- system-stats ----
-function mountStats(values: Partial<Record<string, { value: string; units: string }>>, prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false }) {
+function mountStats(values: Partial<Record<string, { value: string; units: string }>>, prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }) {
   const win = new Window();
   const root = win.document.createElement('section') as unknown as HTMLElement;
   win.document.body.appendChild(root as any);
@@ -225,7 +225,7 @@ test('system-stats: unmapped role shows —', () => {
 });
 
 test('system-stats follows the sensor units preference, not the weather one', () => {
-  const { win, slide, text } = mountStats(FULL, { sensorUnits: 'F', weatherUnits: 'C', clock24h: false });
+  const { win, slide, text } = mountStats(FULL, { sensorUnits: 'F', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
   slide.show();
   assert.equal(text('coolant'), '82°');
   assert.equal(text('cpuLoad'), '6%');
@@ -251,7 +251,7 @@ test('clock-weather: a late response for the previous location is ignored', asyn
   const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: () => new Promise<Response>((res) => pending.push(res)) });
   slide.show();
   await tick();
-  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
   await tick();
   pending[1]!(weatherJson({ tempNow: 40, label: 'Detroit weather' }));
   await tick(); await tick();
@@ -304,7 +304,7 @@ test('system-stats: an unmapped load hides its ring fill and dims the dash', () 
 });
 
 test('system-stats: a long temperature (°F) is marked so it can shrink to fit the ring', () => {
-  const h = mountStats({ ...FULL, cpuTemp: { value: '95', units: '°C' }, gpuTemp: { value: '10', units: '°C' } }, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true });
+  const h = mountStats({ ...FULL, cpuTemp: { value: '95', units: '°C' }, gpuTemp: { value: '10', units: '°C' } }, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
   h.slide.show();
   const { root } = h;
   assert.equal(h.text('cpuTemp'), '203°');
@@ -357,13 +357,13 @@ test('clock-weather: dayPosition places a time of day along the scale', () => {
 
 test('clock-weather: the day scale marks now and labels hours in the clock format', () => {
   const at = new Date(2026, 10, 25, 12, 0);
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }, at);
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' }, at);
   const x = dayPosition(at).toFixed(1);
   assert.equal(root.querySelector('.cw-now')!.getAttribute('x1'), x);
   assert.equal(root.querySelector('.cw-elapsed')!.getAttribute('x2'), x);
   const labels = () => [...root.querySelectorAll('.cw-day-labels span')].map((s) => s.textContent);
   assert.deepEqual(labels(), ['00', '06', '12', '18', '24']);
-  slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
   assert.deepEqual(labels(), ['12a', '6a', '12p', '6p', '12a']);
   slide.hide(); slide.destroy(); win.close();
 });

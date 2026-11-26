@@ -69,8 +69,16 @@ test('sensorValues message: string values only', () => {
 
 test('normalizePrefs reads the current shape and the legacy single units', async () => {
   const { normalizePrefs } = await import('./protocol.ts');
-  assert.deepEqual(normalizePrefs({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }), { sensorUnits: 'C', weatherUnits: 'F', clock24h: true });
-  assert.deepEqual(normalizePrefs({ units: 'F', clock24h: false }), { sensorUnits: 'F', weatherUnits: 'F', clock24h: false });
-  assert.deepEqual(normalizePrefs(undefined), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
-  assert.deepEqual(normalizePrefs({ sensorUnits: 'K' }), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
+  assert.deepEqual(normalizePrefs({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }), { sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
+  assert.deepEqual(normalizePrefs({ units: 'F', clock24h: false }), { sensorUnits: 'F', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(normalizePrefs(undefined), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(normalizePrefs({ sensorUnits: 'K' }), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
+});
+
+test('normalizePrefs: theme defaults to instrument and ignores unknown themes', async () => {
+  const { normalizePrefs } = await import('./protocol.ts');
+  assert.equal(normalizePrefs(undefined).theme, 'instrument');
+  assert.equal(normalizePrefs({ theme: 'signal' }).theme, 'signal');
+  assert.equal(normalizePrefs({ theme: 'neon' }).theme, 'instrument');
+  assert.equal(normalizePrefs({ units: 'F', clock24h: true }).theme, 'instrument');   // a config saved before themes
 });

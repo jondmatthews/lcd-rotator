@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { normalizePrefs, SENSOR_ROLES, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
+import { DEFAULT_THEME, isTheme, THEMES } from '../shared/themes.ts';
 
 export class StoreError extends Error {}
 /** A save based on an older config version (someone else saved in between). */
@@ -36,7 +37,7 @@ const SEED_SLIDES: SlideInstance[] = [
   { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
   { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
 ];
-const SEED_PREFS: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false };
+const SEED_PREFS: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: DEFAULT_THEME };
 
 function validateSlides(slides: unknown): SlideInstance[] {
   if (!Array.isArray(slides)) throw new StoreError('slides must be an array');
@@ -63,7 +64,8 @@ function validatePrefs(p: Prefs): Prefs {
   if (p.sensorUnits !== 'C' && p.sensorUnits !== 'F') throw new StoreError('sensorUnits must be "C" or "F"');
   if (p.weatherUnits !== 'C' && p.weatherUnits !== 'F') throw new StoreError('weatherUnits must be "C" or "F"');
   if (typeof p.clock24h !== 'boolean') throw new StoreError('clock24h must be a boolean');
-  return { sensorUnits: p.sensorUnits, weatherUnits: p.weatherUnits, clock24h: p.clock24h };
+  if (!isTheme(p.theme)) throw new StoreError(`theme must be one of ${THEMES.map((t) => t.id).join(', ')}`);
+  return { sensorUnits: p.sensorUnits, weatherUnits: p.weatherUnits, clock24h: p.clock24h, theme: p.theme };
 }
 
 export function openStore(dbPath: string): Store {
