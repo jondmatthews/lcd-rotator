@@ -32,15 +32,18 @@ function LocationField(p: { field: SettingField; value: unknown; set(v: unknown)
       catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     }, 300);
   };
-  return html`<div>
-    <div class="muted">${current?.name ? `Current: ${current.name}` : 'Not set (weather hidden)'}</div>
-    <input data-key=${p.field.key} type="search" placeholder="Search for a city" value=${q}
-      onInput=${(e: Event) => search((e.target as HTMLInputElement).value)} />
-    ${error && html`<div class="muted">${error}</div>`}
-    <div>${results.map((r) => html`<button type="button" data-place class="choice" style="width:100%"
+  return html`<div class="field">
+    <span class="field-label">${p.field.label}</span>
+    ${current?.name
+      ? html`<div class="place-current"><span>${current.name}</span>
+          <button type="button" class="btn sm ghost" onClick=${() => p.set(null)}>Clear</button></div>`
+      : html`<div class="field-hint">Not set, so the weather is hidden.</div>`}
+    <input data-key=${p.field.key} type="search" placeholder=${current?.name ? 'Search for a different city' : 'Search for a city'} value=${q}
+      autocomplete="off" aria-label=${p.field.label} onInput=${(e: Event) => search((e.target as HTMLInputElement).value)} />
+    ${error && html`<div class="field-hint" style="color:var(--danger)">${error}</div>`}
+    ${results.length > 0 && html`<div class="place-results">${results.map((r) => html`<button type="button" data-place
       onClick=${() => { p.set({ name: placeLabel(r), lat: r.lat, lon: r.lon }); setResults([]); setQ(''); }}>
-      ${placeLabel(r)}<span class="val">${r.country}</span></button>`)}</div>
-    ${current?.name && html`<button type="button" onClick=${() => p.set(null)}>Clear</button>`}
+      <span>${placeLabel(r)}</span><span class="faint">${r.country}</span></button>`)}</div>`}
   </div>`;
 }
 
@@ -57,11 +60,13 @@ export function SettingsForm(props: Props) {
       case 'text':
         return html`<input data-key=${f.key} type="text" value=${String(v ?? '')} onInput=${(e: Event) => set(f.key, (e.target as HTMLInputElement).value)} />`;
       case 'number':
-        return html`<input data-key=${f.key} type="number" min=${f.min} max=${f.max} value=${String(v ?? '')} onInput=${(e: Event) => set(f.key, num(e))} />`;
+        return html`<span class="with-suffix"><input data-key=${f.key} type="number" inputmode="numeric" min=${f.min} max=${f.max} value=${String(v ?? '')}
+          onInput=${(e: Event) => set(f.key, num(e))} />${f.min !== undefined && f.max !== undefined && html`<span class="suffix">${f.min}–${f.max}</span>`}</span>`;
       case 'duration':
-        return html`<span class="row"><input data-key=${f.key} type="number" min="0" value=${String(v ?? '')} onInput=${(e: Event) => set(f.key, num(e))} /> <span class="muted">seconds</span></span>`;
+        return html`<span class="with-suffix"><input data-key=${f.key} type="number" inputmode="numeric" min="0" value=${String(v ?? '')}
+          onInput=${(e: Event) => set(f.key, num(e))} /><span class="suffix">seconds</span></span>`;
       case 'boolean':
-        return html`<input data-key=${f.key} type="checkbox" checked=${v === true} onChange=${(e: Event) => set(f.key, (e.target as HTMLInputElement).checked)} />`;
+        return html`<input data-key=${f.key} type="checkbox" class="switch" checked=${v === true} onChange=${(e: Event) => set(f.key, (e.target as HTMLInputElement).checked)} />`;
       case 'select':
         return html`<select data-key=${f.key} value=${String(v ?? '')} onChange=${(e: Event) => set(f.key, (e.target as HTMLSelectElement).value)}>
           ${(f.options ?? []).map((o) => html`<option value=${o.value} selected=${o.value === v}>${o.label}</option>`)}</select>`;
@@ -70,12 +75,20 @@ export function SettingsForm(props: Props) {
           <option value="">(none)</option>
           ${(props.sensorOptions ?? []).map((o) => html`<option value=${o.id} selected=${o.id === v}>${o.label}</option>`)}</select>`;
       case 'location':
-        return html`<${LocationField} field=${f} value=${v} set=${(x: unknown) => set(f.key, x)} geocode=${props.geocode} />`;
+        return null;   // rendered as its own field below
       case 'playlist':
         return html`<select data-key=${f.key} disabled><option>Playlists arrive in Plan 3</option></select>`;
     }
   };
 
-  if (!props.fields.length) return html`<div class="muted">This slide has no settings.</div>`;
-  return html`<div>${props.fields.map((f) => html`<label class="field"><span>${f.label}</span>${control(f)}</label>`)}</div>`;
+  const field = (f: SettingField) => {
+    if (f.kind === 'location') {
+      return html`<${LocationField} field=${f} value=${props.value[f.key] ?? f.default} set=${(x: unknown) => set(f.key, x)} geocode=${props.geocode} />`;
+    }
+    if (f.kind === 'boolean') return html`<label class="field inline"><span class="field-label">${f.label}</span>${control(f)}</label>`;
+    return html`<label class="field"><span class="field-label">${f.label}</span>${control(f)}</label>`;
+  };
+
+  if (!props.fields.length) return html`<div class="field-hint">No other settings for this slide.</div>`;
+  return html`<div class="form">${props.fields.map(field)}</div>`;
 }

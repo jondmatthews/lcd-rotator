@@ -6,6 +6,7 @@ import { Now } from './pages/Now.ts';
 import { Settings } from './pages/Settings.ts';
 import { Slides } from './pages/Slides.ts';
 import { Sensors } from './pages/Sensors.ts';
+import { Mark } from './icons.ts';
 
 const PAGES: Record<string, { label: string; view: (props: {}) => unknown }> = {
   now: { label: 'Now', view: Now },
@@ -24,12 +25,16 @@ function App() {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   const View = (PAGES[page] ?? PAGES.now!).view;
+  useEffect(() => { document.title = `${(PAGES[page] ?? PAGES.now!).label} · LCD Rotator`; }, [page]);
   return html`<div class="app">
-    <div class="top">
-      <div class="brand">LCD Rotator<small>control</small></div>
-      <nav>${Object.entries(PAGES).map(([key, p]) => html`<a href=${`#/${key}`} class=${key === page ? 'on' : ''}>${p.label}</a>`)}</nav>
-    </div>
-    <${View} />
+    <header class="top">
+      <div class="top-inner">
+        <div class="brand"><${Mark} />LCD Rotator</div>
+        <nav class="tabs" aria-label="Pages">${Object.entries(PAGES).map(([key, p]) =>
+          html`<a href=${`#/${key}`} class=${key === page ? 'on' : ''} aria-current=${key === page ? 'page' : undefined}>${p.label}</a>`)}</nav>
+      </div>
+    </header>
+    <main><${View} /></main>
   </div>`;
 }
 
