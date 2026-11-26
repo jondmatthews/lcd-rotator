@@ -425,3 +425,15 @@ test('preflight only offers GET to other origins', async () => {
   const r = await fetch(base + '/api/backgrounds/signal', { method: 'OPTIONS', headers: { Origin: 'http://evil.example', 'Access-Control-Request-Method': 'PUT' } });
   assert.doesNotMatch(r.headers.get('access-control-allow-methods') ?? '', /PUT|PATCH|DELETE|POST/);
 });
+
+test('GET /display/thumb.html is a static preview page for theme cards', async () => {
+  const { base } = await setup();
+  const r = await fetch(`${base}/display/thumb.html?theme=<script>`);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') ?? '', /text\/html/);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const body = await r.text();
+  assert.match(body, /__rotatorThumb/);
+  assert.match(body, /\/display\/display\.js/);
+  assert.doesNotMatch(body, /<script>"|theme=<script>/, 'the query is never echoed into the page');
+});

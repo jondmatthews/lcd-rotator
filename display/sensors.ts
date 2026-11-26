@@ -126,6 +126,30 @@ export function mockSensorSource(sched: Scheduler): SensorSource {
   };
 }
 
+/**
+ * Readings from the server (GET /api/sensors: the LCD's catalog with its latest values), polled. Used by the
+ * control page's theme previews, which aren't on the PC and must not read the plugin. A failed poll keeps the
+ * last values.
+ */
+export function serverSensorSource(load: () => Promise<SensorInfo[]>, sched: Scheduler, everyMs = 5000): SensorSource {
+  const store = makeValueStore();
+  let catalog: SensorInfo[] = [];
+  const absorb = (list: SensorInfo[]) => {
+    catalog = list;
+    for (const s of list) if (store.values.get(s.id) !== s.value) store.set(s.id, s.value);
+  };
+  const first = load().then(absorb, () => {});
+  const tick = () => {
+    void load().then(absorb, () => {}).finally(() => { sched.setTimeout(tick, everyMs); });
+  };
+  void first.finally(() => { sched.setTimeout(tick, everyMs); });
+  return {
+    list: async () => { await first; return catalog; },
+    value: (id) => store.values.get(id) ?? null,
+    subscribe: store.subscribe,
+  };
+}
+
 export function waitForSensorPlugin(win: any, sched: Scheduler, timeoutMs: number): Promise<SensorPlugin | null> {
   const plugin = () => (win.plugins?.Sensorsdataprovider as SensorPlugin | undefined) ?? null;
   if (win.pluginSensorsdataprovider_initialized && plugin()) return Promise.resolve(plugin());

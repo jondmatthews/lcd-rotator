@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorPlugin } from './sensors.ts';
+import { mockSensorSource, pluginSensorSource, serverSensorSource, waitForSensorPlugin, type SensorPlugin } from './sensors.ts';
 import { FakeScheduler } from './testing/fake-scheduler.ts';
 
 type Sensor = { name: string; device: string; type: string; kind: string; units: string; value: string };
@@ -157,4 +157,20 @@ test('collectChanged returns only values that changed since the last send', asyn
   assert.deepEqual(collectChanged(['a', 'b', 'c'], (id) => vals[id] ?? null, last), {});
   vals.b = '3';
   assert.deepEqual(collectChanged(['a', 'b', 'c'], (id) => vals[id] ?? null, last), { b: '3' });
+});
+
+test('serverSensorSource: polls the server catalog, reports changes, keeps values when a poll fails', async () => {
+  const sched = new FakeScheduler();
+  const info = (value: string) => [{ id: 'a', device: 'd', name: 'n', type: 'temperature', kind: 'default', units: '°C', value }];
+  const script: (() => Promise<ReturnType<typeof info>>)[] = [async () => info('1'), async () => info('2'), async () => { throw new Error('down'); }];
+  const src = serverSensorSource(() => script.shift()!(), sched, 5000);
+  assert.deepEqual((await src.list()).map((s) => s.value), ['1']);
+  assert.equal(src.value('a'), '1');
+  const seen: [string, string][] = [];
+  src.subscribe((id, v) => seen.push([id, v]));
+  sched.advance(5000); await new Promise((r) => setImmediate(r));
+  assert.deepEqual(seen, [['a', '2']]);
+  sched.advance(5000); await new Promise((r) => setImmediate(r));
+  assert.equal(src.value('a'), '2');
+  assert.equal(src.value('nope'), null);
 });
