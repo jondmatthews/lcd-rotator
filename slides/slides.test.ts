@@ -6,6 +6,7 @@ import { Window } from 'happy-dom';
 import { registry } from '../display/slides.generated.ts';
 import type { SlideContext, SlideModule } from '../display/slide-api.ts';
 import type { Prefs } from '../shared/protocol.ts';
+import { dayPosition, iconFor } from './clock-weather/display.ts';
 
 const folders = fs.readdirSync(import.meta.dirname, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(import.meta.dirname, d.name, 'display.ts')))
@@ -257,4 +258,59 @@ test('clock-weather: a late response for the previous location is ignored', asyn
   await tick(); await tick();
   assert.ok((row().textContent ?? '').includes('Detroit weather'), row().textContent ?? '');
   slide.destroy(); win.close();
+});
+
+// ---- clock-weather: icon, minus sign, day scale ----
+test('clock-weather: iconFor maps WMO codes to icons', () => {
+  const cases: [number | undefined, string | null][] = [
+    [0, 'clear'], [1, 'partly'], [2, 'partly'], [3, 'cloudy'], [45, 'fog'], [55, 'drizzle'], [63, 'rain'],
+    [81, 'rain'], [73, 'snow'], [86, 'snow'], [95, 'storm'], [99, 'storm'], [42, null], [undefined, null],
+  ];
+  for (const [code, want] of cases) assert.equal(iconFor(code), want, `code ${code}`);
+});
+
+test('clock-weather: the weather column draws the icon for the condition code', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ code: 3, label: 'Overcast' }) });
+  slide.show();
+  await tick(); await tick();
+  assert.equal(row().querySelector('svg.cw-icon')?.getAttribute('data-icon'), 'cloudy');
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: no icon for an unknown code (the label still shows)', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ code: 42, label: 'Unknown' }) });
+  slide.show();
+  await tick(); await tick();
+  assert.equal(row().querySelector('svg.cw-icon'), null);
+  assert.ok((row().textContent ?? '').includes('Unknown'));
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: below-zero readings use a real minus sign', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ tempNow: -4, high: 12, low: -9 }) });
+  slide.show();
+  await tick(); await tick();
+  const text = row().textContent ?? '';
+  for (const part of ['−4°', 'H 12°', 'L −9°']) assert.ok(text.includes(part), `${part} in "${text}"`);
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: dayPosition places a time of day along the scale', () => {
+  assert.equal(dayPosition(new Date(2026, 10, 26, 0, 0), 1440), 0);
+  assert.equal(dayPosition(new Date(2026, 10, 26, 12, 0), 1440), 720);
+  assert.equal(dayPosition(new Date(2026, 10, 26, 15, 42), 1440), 942);
+  assert.equal(dayPosition(new Date(2026, 10, 26, 23, 59), 1440), 1439);
+});
+
+test('clock-weather: the day scale marks now and labels hours in the clock format', () => {
+  const at = new Date(2026, 10, 25, 12, 0);
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }, at);
+  const x = dayPosition(at).toFixed(1);
+  assert.equal(root.querySelector('.cw-now')!.getAttribute('x1'), x);
+  assert.equal(root.querySelector('.cw-elapsed')!.getAttribute('x2'), x);
+  const labels = () => [...root.querySelectorAll('.cw-day-labels span')].map((s) => s.textContent);
+  assert.deepEqual(labels(), ['00', '06', '12', '18', '24']);
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  assert.deepEqual(labels(), ['12a', '6a', '12p', '6p', '12a']);
+  slide.hide(); slide.destroy(); win.close();
 });
