@@ -3,7 +3,7 @@
   "id": "com.jonmatthews.lcdrotator",
   "name": "LCD Rotator",
   "description": "Rotates through slides (clock, system stats, video) driven by your own LCD Rotator server. Install once; everything else is controlled from the server's web page.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "preview_icon": "resources/icon.svg",
   "min_app_version": "5.54",
   "min_framework_version": "1.10.0",
