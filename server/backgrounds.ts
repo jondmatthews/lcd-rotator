@@ -39,7 +39,7 @@ export async function normalizeImage(input: Buffer, opts: { ffmpegPath?: string;
       const child = spawn(opts.ffmpegPath ?? 'ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
       let stderr = '';
       child.stderr.on('data', (c: Buffer) => { if (stderr.length < 4000) stderr += c.toString(); });
-      const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new ImageError('image processing timed out')); }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const timer = setTimeout(() => { child.kill('SIGKILL'); child.stderr.destroy(); reject(new ImageError('image processing timed out')); }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
       child.on('error', (e) => { clearTimeout(timer); reject(new ImageError(`can't run ffmpeg (${e.message})`)); });
       // 'exit', not 'close': a killed process's children can keep the stderr pipe open.
       child.on('exit', (code) => {
