@@ -4,10 +4,11 @@ import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Now } from './pages/Now.ts';
 import { Settings } from './pages/Settings.ts';
+import { Slides } from './pages/Slides.ts';
 
 const PAGES: Record<string, { label: string; view: () => unknown }> = {
   now: { label: 'Now', view: Now },
-  slides: { label: 'Slides', view: () => html`<div class="card muted">Slides page arrives in the next task.</div>` },
+  slides: { label: 'Slides', view: Slides },
   sensors: { label: 'Sensors', view: () => html`<div class="card muted">Sensors page arrives in a later task.</div>` },
   settings: { label: 'Settings', view: Settings },
 };
