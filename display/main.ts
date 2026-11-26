@@ -12,6 +12,7 @@ import { emptySensorMap } from '../shared/sensor-roles.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
 import { normalizePrefs } from '../shared/protocol.ts';
+import { applyTheme } from './theme.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
 interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
@@ -50,6 +51,7 @@ style.textContent = css;
 document.head.appendChild(style);
 let root = document.getElementById('app');
 if (!root) { root = document.createElement('div'); root.id = 'app'; document.body.appendChild(root); }
+applyTheme(root, undefined);   // the default look until the first config arrives
 
 // --- connection + logging ---------------------------------------------------
 let connection: Connection;
@@ -128,6 +130,7 @@ rotation = new Rotation(sched, (id) => {
 let started = false;
 function applyConfig(raw: DisplayConfig): void {
   const config = { ...raw, prefs: normalizePrefs(raw.prefs) };   // a cached config may have the old single units
+  applyTheme(root!, config.prefs.theme);
   sensorMap = { ...emptySensorMap(), ...(config.sensorMap ?? {}) };   // a config cached by Plan 1 has no sensorMap
   const enabled = config.slides.filter((s) => s.enabled);
   stage.sync(enabled, config.prefs);

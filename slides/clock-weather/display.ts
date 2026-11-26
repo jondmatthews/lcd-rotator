@@ -10,7 +10,7 @@ const CSS = `
 .cw-main { flex: 1 1 auto; min-width: 0; }
 .cw:has(.cw-weather[hidden]) .cw-main { text-align: center; }
 .cw-clock { white-space: nowrap; line-height: 0.9; }
-.cw-time { font-size: 264px; font-weight: 300; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cw-time { font-size: 264px; font-weight: var(--num-weight); text-shadow: var(--glow); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .cw-ampm { font-size: 64px; font-weight: 400; margin-left: 20px; letter-spacing: 0.04em; color: var(--muted); }
 .cw-ampm:empty { display: none; }
 .cw-clock:has(.cw-ampm:not(:empty)) .cw-time { font-size: 228px; }   /* 12 h: leave room for AM/PM */
@@ -21,7 +21,7 @@ const CSS = `
 .cw-weather[hidden] { display: none; }
 .cw-icon { width: 88px; height: 88px; color: var(--warm); margin: 0 0 6px -4px; }
 .cw-icon .cw-occlude { fill: var(--bg); }
-.cw-temp { font-size: 136px; font-weight: 300; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cw-temp { font-size: 136px; font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cw-temp[data-long] { font-size: 108px; }   /* "104°", "−12°" */
 .cw-cond { font-size: 42px; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cw-hl { font-size: 36px; color: var(--muted); display: flex; gap: 28px; margin-top: 4px; font-variant-numeric: tabular-nums; }

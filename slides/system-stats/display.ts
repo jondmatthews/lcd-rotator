@@ -18,7 +18,7 @@ const CSS = `
 .ss-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .ss-label { font-size: 28px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .ss-center .ss-label { font-size: 30px; margin-top: -14px; }
-.ss-temp .ss-value { display: block; font-size: 136px; font-weight: 300; line-height: 1; letter-spacing: -0.02em;
+.ss-temp .ss-value { display: block; font-size: 136px; font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1; letter-spacing: -0.02em;
                      font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 270px; overflow: hidden; text-align: center; }
 .ss-temp[data-long] .ss-value { font-size: 104px; }   /* "203°" when sensors are in °F */
 .ss [data-missing] .ss-value { color: var(--tick-major); }   /* a dim dash, so a gap doesn't read as a value */
@@ -27,7 +27,7 @@ const CSS = `
 .ss-load .ss-value { font-size: 52px; font-weight: 400; line-height: 1; color: var(--load); font-variant-numeric: tabular-nums; }
 .ss-loop { flex: 1 1 auto; min-width: 0; align-self: center; border-left: 2px solid var(--rule); padding: 12px 0 12px 44px;
            display: flex; flex-direction: column; gap: 40px; }
-.ss-stat .ss-value { font-weight: 300; line-height: 1.05; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ss-stat .ss-value { font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1.05; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ss-coolant .ss-value { display: block; font-size: 112px; letter-spacing: -0.02em; }
 .ss-pump .ss-value { font-size: 68px; }
 .ss-unit { font-size: 30px; color: var(--muted); margin-left: 10px; }

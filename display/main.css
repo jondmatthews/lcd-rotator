@@ -13,13 +13,36 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --load: #3dd6c4;       /* machine: load arcs and load numbers */
   --warm: #ffb547;       /* outside world: weather icon, time of day */
   --accent: #59c2ff;
+  --cell-off: var(--track); /* unlit segment of a segmented bar */
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --num-weight: 300;     /* the big numbers */
+  --glow: none;          /* text-shadow on the big numbers */
   position: relative;
   width: 1256px;
   height: 696px;
   overflow: hidden;
   color: var(--fg);
   background: var(--bg);
-  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font);
+}
+/* "Signal": near-black blue, cyan for the machine, orange for the outside world, condensed type and a soft
+   glow. Bahnschrift ships with Windows; nothing is downloaded. Text colours are at least 4.9:1 on --bg. */
+#app[data-theme="signal"] {
+  --bg: #020608;
+  --fg: #e8f7ff;
+  --muted: #7fa3b3;      /* 7.6:1 */
+  --faint: #6f93a3;      /* 6.2:1 */
+  --rule: #1a2a33;
+  --track: #13212a;
+  --cell-off: #13212a;
+  --tick: #22313a;
+  --tick-major: #4a6474;
+  --load: #4fd8ff;       /* 12.2:1 */
+  --warm: #ff8a3d;       /* 8.7:1 */
+  --accent: #4fd8ff;
+  --font: "Bahnschrift SemiCondensed", Bahnschrift, "Segoe UI", system-ui, sans-serif;
+  --num-weight: 600;
+  --glow: 0 0 24px rgba(79, 216, 255, 0.35);
 }
 #app .slide, #app #nothing {
   position: absolute;
