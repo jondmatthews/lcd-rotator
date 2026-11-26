@@ -1,0 +1,94 @@
+// Messages and config shared by the server and the display bundle.
+
+export type Role = 'device' | 'preview' | 'browser';
+export type BootPath = 'live' | 'script-src' | 'cached' | 'dev';
+export interface Prefs { units: 'C' | 'F'; clock24h: boolean }
+export interface SlideInstance {
+  id: string;
+  type: string;
+  enabled: boolean;
+  durationSec: number;
+  settings: Record<string, unknown>;
+}
+export interface DisplayConfig { version: number; slides: SlideInstance[]; prefs: Prefs }
+export interface SensorInfo {
+  id: string; device: string; name: string; type: string; kind: string; units: string; value: string;
+}
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+export type Command =
+  | { name: 'pause' } | { name: 'resume' } | { name: 'next' } | { name: 'prev' }
+  | { name: 'goto'; slideId: string }
+  | { name: 'interrupt'; slideId: string; holdSec: number }
+  | { name: 'reload' };
+export type ClientMessage =
+  | { t: 'hello'; role: Role; displayVersion: string; loaderVersion: string; bootPath: BootPath; viewport: [number, number]; deviceId: string | null }
+  | { t: 'status'; slideId: string | null; paused: boolean; fpsLimit: number | null }
+  | { t: 'sensorCatalog'; sensors: SensorInfo[] }
+  | { t: 'log'; level: LogLevel; msg: string; data?: unknown; at: number };
+export type ServerMessage = { t: 'config'; config: DisplayConfig } | { t: 'command'; command: Command };
+
+const ROLES: readonly string[] = ['device', 'preview', 'browser'];
+const BOOT_PATHS: readonly string[] = ['live', 'script-src', 'cached', 'dev'];
+const LEVELS: readonly string[] = ['debug', 'info', 'warn', 'error'];
+const SENSOR_FIELDS = ['id', 'device', 'name', 'type', 'kind', 'units', 'value'] as const;
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function isSensorInfo(v: unknown): v is SensorInfo {
+  return isObj(v) && SENSOR_FIELDS.every((f) => isStr(v[f]));
+}
+
+export function parseClientMessage(raw: string): ClientMessage | null {
+  let v: unknown;
+  try { v = JSON.parse(raw); } catch { return null; }
+  if (!isObj(v)) return null;
+  switch (v.t) {
+    case 'hello': {
+      const vp = v.viewport;
+      if (!isStr(v.role) || !ROLES.includes(v.role)) return null;
+      if (!isStr(v.bootPath) || !BOOT_PATHS.includes(v.bootPath)) return null;
+      if (!isStr(v.displayVersion) || !isStr(v.loaderVersion)) return null;
+      if (!Array.isArray(vp) || vp.length !== 2 || !isNum(vp[0]) || !isNum(vp[1])) return null;
+      if (v.deviceId !== null && !isStr(v.deviceId)) return null;
+      return {
+        t: 'hello', role: v.role as Role, displayVersion: v.displayVersion, loaderVersion: v.loaderVersion,
+        bootPath: v.bootPath as BootPath, viewport: [vp[0], vp[1]], deviceId: v.deviceId,
+      };
+    }
+    case 'status':
+      if (v.slideId !== null && !isStr(v.slideId)) return null;
+      if (typeof v.paused !== 'boolean') return null;
+      if (v.fpsLimit !== null && !isNum(v.fpsLimit)) return null;
+      return { t: 'status', slideId: v.slideId, paused: v.paused, fpsLimit: v.fpsLimit };
+    case 'sensorCatalog':
+      if (!Array.isArray(v.sensors) || !v.sensors.every(isSensorInfo)) return null;
+      return { t: 'sensorCatalog', sensors: v.sensors };
+    case 'log': {
+      if (!isStr(v.level) || !LEVELS.includes(v.level) || !isStr(v.msg) || !isNum(v.at)) return null;
+      const m: ClientMessage = { t: 'log', level: v.level as LogLevel, msg: v.msg, at: v.at };
+      if ('data' in v) m.data = v.data;
+      return m;
+    }
+    default:
+      return null;
+  }
+}
+
+export function parseCommand(v: unknown): Command | null {
+  if (!isObj(v)) return null;
+  switch (v.name) {
+    case 'pause': case 'resume': case 'next': case 'prev': case 'reload':
+      return { name: v.name };
+    case 'goto':
+      return isStr(v.slideId) && v.slideId ? { name: 'goto', slideId: v.slideId } : null;
+    case 'interrupt':
+      return isStr(v.slideId) && v.slideId && isNum(v.holdSec) && v.holdSec > 0
+        ? { name: 'interrupt', slideId: v.slideId, holdSec: v.holdSec }
+        : null;
+    default:
+      return null;
+  }
+}
