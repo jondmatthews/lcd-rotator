@@ -34,8 +34,7 @@ function RoleCard(p: { role: SensorRole; s: SensorsState; units: Units; pick(rol
   };
 
   const extra = c.others.filter((x) => !listed.some((l) => l.id === x.id));
-  let lastDevice = '';
-  return html`<section class="card sensor-card" data-role=${p.role}>
+  return html`<section class=${`card sensor-card ${all ? 'expanded' : ''}`} data-role=${p.role}>
     <div class="sensor-head">
       <span class="title">${ROLE_LABELS[p.role]}</span>
       <span class=${`sensor-reading ${mappedInfo ? '' : 'none'}`}>${mappedInfo ? formatReading(mappedInfo, p.units) : mapped ? 'Unavailable' : 'Not set'}</span>
@@ -46,11 +45,10 @@ function RoleCard(p: { role: SensorRole; s: SensorsState; units: Units; pick(rol
     ${c.others.length > 0 && html`<div class="show-all">
       <button type="button" class="btn sm ghost" data-show-all aria-expanded=${all} onClick=${() => setAll(!all)}>
         ${all ? 'Show fewer' : `Show all sensors (${c.others.length})`}</button></div>`}
-    ${all && extra.length > 0 && html`<div>${extra.map((x) => {
-      const header = x.device !== lastDevice ? html`<div class="device-head eyebrow">${x.device}</div>` : '';
-      lastDevice = x.device;
-      return html`${header}${option(x, false)}`;
-    })}</div>`}
+    ${all && extra.length > 0 && html`<div class="extra">${[...new Set(extra.map((x) => x.device))].map((d) => html`<div class="device-group">
+      <div class="device-head eyebrow">${d}</div>
+      ${extra.filter((x) => x.device === d).map((x) => option(x, false))}
+    </div>`)}</div>`}
   </section>`;
 }
 
