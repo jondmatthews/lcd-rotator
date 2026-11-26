@@ -14,7 +14,7 @@ import type { SlideContext } from './slide-api.ts';
 import { normalizeBackgrounds, normalizePrefs } from '../shared/protocol.ts';
 import { applyTheme } from './theme.ts';
 import { createBackground, preloadImage } from './background.ts';
-import { readThumbFlag, thumbConfig, THUMB_CONFIG_EVERY_MS } from './thumb.ts';
+import { createThumbSensors, readThumbFlag, thumbConfig, THUMB_CONFIG_EVERY_MS } from './thumb.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
 interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
@@ -60,7 +60,7 @@ applyTheme(root, undefined);   // the default look until the first config arrive
 // --- connection + logging ---------------------------------------------------
 let connection: Connection | undefined;   // none in preview mode
 const send = thumb
-  ? (m: ClientMessage) => { if (m.t === 'log' && (m.level === 'warn' || m.level === 'error')) console[m.level](m.msg, m.data); }
+  ? (_m: ClientMessage) => { /* preview: nothing goes to the server (the logger already writes to the console) */ }
   : (m: ClientMessage) => connection?.send(m);
 const log = createLogger(send, () => Date.now());
 const background = createBackground(root, { serverUrl: boot.serverUrl, preload: preloadImage, log });   // under every slide
@@ -169,32 +169,55 @@ else startDisplay();
 
 /** Preview mode: config and sensors over GET, the card's theme forced, nothing sent back. */
 function startThumb(theme: unknown): void {
-  let lastVersion = -1;
-  const poll = () => {
-    void fetch(`${boot.serverUrl}/api/state`, { cache: 'no-store' })
-      .then((r) => r.json() as Promise<{ config: DisplayConfig }>)
-      .then(({ config }) => {
-        if (config.version === lastVersion) return;
-        lastVersion = config.version;
-        applyConfig(thumbConfig(config, theme));
-      })
-      .catch(() => { /* keep showing the last config */ });
-  };
-  applyConfig(thumbConfig(EMPTY, theme));
-  poll();
-  window.setInterval(poll, THUMB_CONFIG_EVERY_MS);
-  // The control page nudges a card right after a change on it.
-  window.addEventListener('message', (e) => {
-    if (e.source === window.parent && (e.data as { t?: unknown } | null)?.t === 'refresh') { lastVersion = -1; poll(); }
-  });
   const fromServer = serverSensorSource(
     () => fetch(`${boot.serverUrl}/api/sensors`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ catalog: SensorInfo[] }>).then((b) => b.catalog),
     sched,
   );
-  void fromServer.list().then((list) => {
-    sensors = list.length ? fromServer : mockSensorSource(sched);   // a fresh install has no catalog yet
-    sensors.subscribe(onSensorChange);
-    void sensors.list().then((l) => { sensorInfo = new Map(l.map((s) => [s.id, s])); for (const cb of sensorListeners) cb(); });
+  const thumbSensors = createThumbSensors(fromServer, () => mockSensorSource(sched));
+  let raw: DisplayConfig = EMPTY;
+  let appliedKey = '';
+  let unsubscribe: (() => void) | null = null;
+  // Re-derive and apply only when what the card shows would change (config, sensor map or catalog).
+  const show = () => {
+    const next = thumbConfig(raw, theme, thumbSensors.catalog);
+    const key = JSON.stringify(next);
+    if (key === appliedKey) return;
+    appliedKey = key;
+    applyConfig(next);
+  };
+  let seq = 0;
+  let newest = 0;   // drop a slow poll's answer once a newer one has landed
+  const poll = () => {
+    const mine = ++seq;
+    void fetch(`${boot.serverUrl}/api/state`, { cache: 'no-store' })
+      .then((r) => r.json() as Promise<{ config: DisplayConfig }>)
+      .then(({ config }) => {
+        if (mine < newest) return;
+        newest = mine;
+        raw = config;
+        show();
+      })
+      .catch(() => { /* keep showing the last config */ });
+  };
+  const checkSensors = () => {
+    void thumbSensors.refresh().then((changed) => {
+      if (!changed) return;
+      unsubscribe?.();
+      sensors = thumbSensors.source;
+      unsubscribe = sensors?.subscribe(onSensorChange) ?? null;
+      sensorInfo = new Map(thumbSensors.catalog.map((x) => [x.id, x]));
+      show();
+      for (const cb of sensorListeners) cb();
+    }).catch(() => { /* try again next time */ });
+  };
+  show();
+  poll();
+  checkSensors();
+  window.setInterval(poll, THUMB_CONFIG_EVERY_MS);
+  window.setInterval(checkSensors, THUMB_CONFIG_EVERY_MS);
+  // The control page nudges a card right after a change on it.
+  window.addEventListener('message', (e) => {
+    if (e.source === window.parent && (e.data as { t?: unknown } | null)?.t === 'refresh') poll();
   });
 }
 

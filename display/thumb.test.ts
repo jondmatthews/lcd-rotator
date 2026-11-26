@@ -29,3 +29,39 @@ test('readThumbFlag', () => {
   assert.equal(readThumbFlag({ __rotatorThumb: 'x' }), null);
   assert.deepEqual(readThumbFlag({ __rotatorThumb: { theme: 'signal' } }), { theme: 'signal' });
 });
+
+// ---- review fixes: sensors in preview mode ----
+import { createThumbSensors } from './thumb.ts';
+import type { SensorSource } from './sensors.ts';
+import type { SensorInfo } from '../shared/protocol.ts';
+
+const cpu = (id: string): SensorInfo => ({ id, device: 'AMD Ryzen 9 9900X', name: 'Package', type: 'temperature', kind: 'package', units: '°C', value: '50' });
+const source = (lists: SensorInfo[][]): SensorSource & { calls: number } => {
+  const s = { calls: 0, list: async () => lists[Math.min(s.calls++, lists.length - 1)]!, value: () => null, subscribe: () => () => {} };
+  return s;
+};
+
+test('thumbConfig maps unassigned sensor roles from the catalog the preview is using (fresh install → mock readings)', () => {
+  const out = thumbConfig(cfg(), 'signal', [cpu('mock-cpu-temp')]);
+  assert.equal(out.sensorMap.cpuTemp, 'mock-cpu-temp');
+  const chosen = { ...cfg(), sensorMap: { ...emptySensorMap(), cpuTemp: 'device-cpu' } };
+  assert.equal(thumbConfig(chosen, 'signal', [cpu('device-cpu'), cpu('other')]).sensorMap.cpuTemp, 'device-cpu', "the LCD's mapping wins");
+});
+
+test('createThumbSensors: mock until the server has a catalog, then the server; reports when anything changed', async () => {
+  const server = source([[], [], [cpu('c')], [cpu('c'), cpu('d')], [cpu('c'), cpu('d')]]);
+  let mocks = 0;
+  const mock = source([[cpu('mock-cpu-temp')]]);
+  const ts = createThumbSensors(server, () => { mocks++; return mock; });
+  assert.equal(await ts.refresh(), true);
+  assert.equal(ts.source, mock);
+  assert.deepEqual(ts.catalog.map((s) => s.id), ['mock-cpu-temp']);
+  assert.equal(await ts.refresh(), false, 'nothing changed');
+  assert.equal(await ts.refresh(), true, 'the LCD reported: switch to the server');
+  assert.equal(ts.source, server);
+  assert.deepEqual(ts.catalog.map((s) => s.id), ['c']);
+  assert.equal(await ts.refresh(), true, 'the catalog gained a sensor');
+  assert.deepEqual(ts.catalog.map((s) => s.id), ['c', 'd']);
+  assert.equal(await ts.refresh(), false);
+  assert.equal(mocks, 1, 'one mock, made once');
+});
