@@ -47,3 +47,21 @@ test('network failure becomes ApiError with status 0', async () => {
   const f = (async () => { throw new TypeError('Failed to fetch'); }) as unknown as typeof fetch;
   await assert.rejects(createApi(f).getState(), (e: unknown) => e instanceof ApiError && e.status === 0);
 });
+
+test('background calls: raw upload body, PATCH sliders, DELETE; server errors become ApiError', async () => {
+  const { f, calls } = fakeFetch((url, init) => init?.method === 'PUT' && url.endsWith('/instrument')
+    ? new Response(JSON.stringify({ error: "that file isn't a JPEG, PNG or WebP image" }), { status: 415 })
+    : new Response(JSON.stringify({ config: {} })));
+  const api = createApi(f);
+  const blob = new Blob([new Uint8Array([0x89, 0x50])], { type: 'image/png' });
+  await api.putBackground('signal', blob);
+  assert.equal(calls[0]!.url, '/api/backgrounds/signal');
+  assert.equal(calls[0]!.init?.method, 'PUT');
+  assert.equal(calls[0]!.init?.body, blob);
+  assert.equal((calls[0]!.init?.headers as Record<string, string>)['Content-Type'], 'image/png');
+  await api.patchBackground('signal', { brightness: 0.25 });
+  assert.deepEqual([calls[1]!.url, calls[1]!.init?.method, calls[1]!.init?.body], ['/api/backgrounds/signal', 'PATCH', '{"brightness":0.25}']);
+  await api.deleteBackground('signal');
+  assert.deepEqual([calls[2]!.url, calls[2]!.init?.method], ['/api/backgrounds/signal', 'DELETE']);
+  await assert.rejects(api.putBackground('instrument', blob), (e: unknown) => e instanceof ApiError && e.status === 415 && /JPEG, PNG or WebP/.test(e.message));
+});
