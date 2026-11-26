@@ -1,0 +1,133 @@
+// Pure rotation state machine: decides which slide is on screen and when it changes.
+// No DOM and no globals; time comes from the injected Scheduler.
+
+export interface Scheduler {
+  now(): number;
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(h: unknown): void;
+}
+export interface RotationSlide { id: string; durationMs: number; selfTimed: boolean }
+export const SELF_TIMED_CAP_MS = 600_000;
+
+export class Rotation {
+  private sched: Scheduler;
+  private onShow: (id: string | null) => void;
+  private slides: RotationSlide[] = [];
+  private index = -1;
+  private started = false;
+  private isPaused = false;
+  private timer: unknown = null;
+  private interruptTimer: unknown = null;
+  private returnTo: string | null = null;   // set while an interrupt is holding
+  private interruptId: string | null = null;
+  private shownNull = false;
+
+  constructor(sched: Scheduler, onShow: (id: string | null) => void) {
+    this.sched = sched;
+    this.onShow = onShow;
+  }
+
+  get current(): string | null {
+    if (this.interruptId !== null) return this.interruptId;
+    return this.slides[this.index]?.id ?? null;
+  }
+  get paused(): boolean { return this.isPaused; }
+
+  setSlides(slides: RotationSlide[]): void {
+    const cur = this.slides[this.index]?.id ?? null;
+    this.slides = slides.slice();
+    if (!this.started) { this.index = slides.length ? 0 : -1; return; }
+
+    const keep = cur === null ? -1 : this.slides.findIndex((s) => s.id === cur);
+    if (keep >= 0) { this.index = keep; return; }   // current survives: leave its timer alone
+    if (this.interruptId !== null && !this.slides.some((s) => s.id === this.interruptId)) this.endInterrupt();
+    if (!this.slides.length) { this.showIndex(-1); return; }
+    this.showIndex(Math.min(Math.max(this.index, 0), this.slides.length - 1));
+  }
+
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.showIndex(this.slides.length ? 0 : -1);
+  }
+
+  pause(): void {
+    this.isPaused = true;
+    this.clearTimer();
+  }
+
+  resume(): void {
+    if (!this.isPaused) return;
+    this.isPaused = false;
+    if (this.interruptId === null) this.armTimer();
+  }
+
+  next(): void { this.step(1); }
+  prev(): void { this.step(-1); }
+
+  goto(id: string): void {
+    const i = this.slides.findIndex((s) => s.id === id);
+    if (i < 0) return;
+    this.endInterrupt();
+    this.showIndex(i);
+  }
+
+  interrupt(id: string, holdMs: number): void {
+    if (!this.slides.some((s) => s.id === id)) return;
+    if (this.returnTo === null) this.returnTo = this.slides[this.index]?.id ?? null;
+    this.clearTimer();
+    if (this.interruptTimer !== null) this.sched.clearTimeout(this.interruptTimer);
+    this.interruptId = id;
+    this.onShow(id);
+    this.interruptTimer = this.sched.setTimeout(() => {
+      const back = this.returnTo;
+      this.endInterrupt();
+      const i = back === null ? -1 : this.slides.findIndex((s) => s.id === back);
+      this.showIndex(i >= 0 ? i : Math.min(Math.max(this.index, 0), this.slides.length - 1));
+    }, holdMs);
+  }
+
+  done(id: string): void {
+    if (this.isPaused || this.interruptId !== null) return;
+    const cur = this.slides[this.index];
+    if (!cur || cur.id !== id || !cur.selfTimed) return;
+    this.step(1);
+  }
+
+  private step(dir: 1 | -1): void {
+    if (!this.started || !this.slides.length) return;
+    this.endInterrupt();
+    const n = this.slides.length;
+    this.showIndex((((this.index + dir) % n) + n) % n);
+  }
+
+  private showIndex(i: number): void {
+    this.clearTimer();
+    this.index = i;
+    if (i < 0) {
+      if (!this.shownNull) { this.shownNull = true; this.onShow(null); }
+      return;
+    }
+    this.shownNull = false;
+    this.onShow(this.slides[i]!.id);
+    this.armTimer();
+  }
+
+  private armTimer(): void {
+    this.clearTimer();
+    const s = this.slides[this.index];
+    if (!s || this.isPaused) return;
+    const ms = s.selfTimed ? SELF_TIMED_CAP_MS : s.durationMs;
+    this.timer = this.sched.setTimeout(() => { this.timer = null; this.step(1); }, ms);
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== null) { this.sched.clearTimeout(this.timer); this.timer = null; }
+  }
+
+  private endInterrupt(): void {
+    if (this.interruptTimer !== null) { this.sched.clearTimeout(this.interruptTimer); this.interruptTimer = null; }
+    this.interruptId = null;
+    this.returnTo = null;
+  }
+}
