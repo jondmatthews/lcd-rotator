@@ -26,7 +26,7 @@ switching theme switches the image.
   - Remove, behind the styled ConfirmDialog.
 - **Server.**
   - Accepts JPG, PNG or WebP up to 15 MB.
-  - Normalizes it once with ffmpeg: cover-crop and scale to exactly 1256×696, encoded as WebP or JPEG.
+  - Normalizes it once with ffmpeg: cover-crop and scale to exactly 1256×696, encoded as JPEG (the Mac's Homebrew ffmpeg has no WebP encoder).
   - Stores it under `DATA_DIR/backgrounds/` with a content-hash file name, so a replacement is a new URL and the
     LCD never shows a stale cached copy.
   - Serves it from the server.
@@ -81,7 +81,10 @@ switching theme switches the image.
   - It cross-fades over 400 ms when the theme or image changes.
   - If the image fails to load, the layer stays black and the failure is logged.
 
-## Risk to check first
+## Risk to check first: checked 2026-11-26, passed
+
+A spike build on the real LCD (role `device`, boot path `live`) loaded a 1256×696 PNG and JPEG from the server via `new Image()`, and issued the CSS `background-image` request. The design stands.
+
 
 The widget's network permissions are fixed at install. Images must load from the server hosts the widget already
 allows; the loader's fetches do, but a CSS `url()` image hasn't been tried on the device.
@@ -92,6 +95,6 @@ back to Jon in that case.
 
 ## Left to the builder
 
-- WebP vs JPEG quality settings.
+- JPEG quality (`-q:v` around 3).
 - Thumbnail size on the control page.
 - Slider step sizes: brightness 0.01, blur 1 px.
