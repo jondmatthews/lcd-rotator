@@ -60,3 +60,13 @@ test('empty catalog gives no recommendations', () => {
   assert.equal(gpuDevice([]), null);
   assert.deepEqual(choicesFor('pump', [], []), { recommended: null, alternatives: [], others: [] });
 });
+
+test('load roles do not offer unrelated load counters as alternatives', () => {
+  const gpu = choicesFor('gpuLoad', catalog, []);
+  assert.equal(gpu.recommended?.kind, 'gpu-load');
+  assert.deepEqual(gpu.alternatives.map((s) => s.name), []);
+  const cpu = choicesFor('cpuLoad', catalog, []);
+  assert.deepEqual(cpu.alternatives.map((s) => s.name), []);
+  // the counters are still reachable under "others"
+  assert.ok(gpu.others.some((s) => s.name === 'Memory Load' && s.device === RTX));
+});

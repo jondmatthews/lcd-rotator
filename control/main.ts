@@ -5,11 +5,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { Now } from './pages/Now.ts';
 import { Settings } from './pages/Settings.ts';
 import { Slides } from './pages/Slides.ts';
+import { Sensors } from './pages/Sensors.ts';
 
-const PAGES: Record<string, { label: string; view: () => unknown }> = {
+const PAGES: Record<string, { label: string; view: (props: {}) => unknown }> = {
   now: { label: 'Now', view: Now },
   slides: { label: 'Slides', view: Slides },
-  sensors: { label: 'Sensors', view: () => html`<div class="card muted">Sensors page arrives in a later task.</div>` },
+  sensors: { label: 'Sensors', view: Sensors },
   settings: { label: 'Settings', view: Settings },
 };
 
@@ -22,7 +23,7 @@ function App() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const View = (PAGES[page] ?? PAGES.now!).view as () => unknown;
+  const View = (PAGES[page] ?? PAGES.now!).view;
   return html`<div class="app">
     <div class="top">
       <div class="brand">LCD Rotator<small>control</small></div>

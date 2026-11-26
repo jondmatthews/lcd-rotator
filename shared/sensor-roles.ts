@@ -59,8 +59,11 @@ export function choicesFor(role: SensorRole, catalog: SensorInfo[], hiddenDevice
   const usable = catalog.filter(isUsable);
   const recId = recommend(catalog)[role];
   const recommended = usable.find((s) => s.id === recId) ?? null;
+  // Siblings on the same device and of the same type. For loads, also the same kind: a GPU's
+  // "Memory Load" or "Bus Interface" is a different counter, not another reading of GPU load.
   const alternatives = recommended
-    ? usable.filter((s) => s.id !== recommended.id && s.device === recommended.device && s.type === recommended.type)
+    ? usable.filter((s) => s.id !== recommended.id && s.device === recommended.device && s.type === recommended.type &&
+        (recommended.type !== 'load' || s.kind === recommended.kind))
     : [];
   const shown = new Set([recommended?.id, ...alternatives.map((s) => s.id)]);
   const others = usable
