@@ -26,12 +26,18 @@ export interface Hub {
 
 // currentDisplayVersion: when given, a display that says hello with a different (non-"dev")
 // version is told to reload so it picks up the current bundle (e.g. after running a cached copy).
-export function createHub(opts: { store: Store; logLimit?: number; currentDisplayVersion?: () => string | null }): Hub {
+export function createHub(opts: {
+  store: Store;
+  logLimit?: number;
+  currentDisplayVersion?: () => string | null;
+  onCatalog?: (sensors: SensorInfo[]) => void;
+}): Hub {
   const logLimit = opts.logLimit ?? 2000;
   const wss = new WebSocketServer({ noServer: true });
   const registered = new Map<WebSocket, ClientInfo>();
   let nextId = 1;
   let current: CurrentStatus | null = null;
+  let currentFrom: WebSocket | null = null;   // the client whose status `current` holds
   let catalog: SensorInfo[] = [];
   const logs: LogEntry[] = [];
 
@@ -76,10 +82,14 @@ export function createHub(opts: { store: Store; logLimit?: number; currentDispla
         case 'status':
           if (authoritative(info.role)) {
             current = { role: info.role, slideId: msg.slideId, paused: msg.paused, fpsLimit: msg.fpsLimit, at: Date.now() };
+            currentFrom = ws;
           }
           break;
         case 'sensorCatalog':
-          if (authoritative(info.role)) catalog = msg.sensors;
+          if (authoritative(info.role)) {
+            catalog = msg.sensors;
+            opts.onCatalog?.(msg.sensors);
+          }
           break;
         case 'log': {
           const entry: LogEntry = { at: Date.now(), role: info.role, level: msg.level, msg: msg.msg };
@@ -89,8 +99,12 @@ export function createHub(opts: { store: Store; logLimit?: number; currentDispla
         }
       }
     });
-    ws.on('close', () => registered.delete(ws));
-    ws.on('error', () => registered.delete(ws));
+    const gone = () => {
+      registered.delete(ws);
+      if (currentFrom === ws) { current = null; currentFrom = null; }   // don't report a screen nobody is showing
+    };
+    ws.on('close', gone);
+    ws.on('error', gone);
   });
 
   return {

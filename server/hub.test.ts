@@ -13,9 +13,9 @@ import type { ClientMessage, Role, ServerMessage } from '../shared/protocol.ts';
 let cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const c of cleanup.reverse()) await c(); cleanup = []; });
 
-async function setup(logLimit?: number): Promise<{ hub: Hub; store: Store; url: string }> {
+async function setup(logLimit?: number, extra: Partial<Parameters<typeof createHub>[0]> = {}): Promise<{ hub: Hub; store: Store; url: string }> {
   const store = openStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-hub-')), 'r.db'));
-  const hub = createHub({ store, logLimit });
+  const hub = createHub({ store, logLimit, ...extra });
   const server = http.createServer();
   server.on('upgrade', (req, socket, head) => hub.handleUpgrade(req, socket, head));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -190,4 +190,36 @@ test('invalid message is logged as a warning, connection survives', async () => 
   await until(() => hub.logs().some((l) => l.level === 'warn'));
   device.send(status('ok'));
   await until(() => hub.current()?.slideId === 'ok');
+});
+
+test('onCatalog is called for accepted (device) catalogs only', async () => {
+  const seen: string[][] = [];
+  const { url } = await setup(undefined, { onCatalog: (list) => seen.push(list.map((x) => x.id)) });
+  const preview = await connect(url, 'preview');
+  const device = await connect(url, 'device');
+  preview.send({ t: 'sensorCatalog', sensors: [sensor('p')] });
+  device.send({ t: 'sensorCatalog', sensors: [sensor('d')] });
+  await until(() => seen.length === 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(seen, [['d']]);
+});
+
+test('current is cleared when the device that reported it disconnects', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  device.send(status('a'));
+  await until(() => hub.current()?.slideId === 'a');
+  device.ws.close();
+  await until(() => hub.current() === null);
+});
+
+test('current survives another client disconnecting', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  const preview = await connect(url, 'preview');
+  device.send(status('a'));
+  await until(() => hub.current()?.slideId === 'a');
+  preview.ws.close();
+  await until(() => hub.clients().length === 1);
+  assert.equal(hub.current()?.slideId, 'a');
 });
