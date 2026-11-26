@@ -1,0 +1,587 @@
+[
+ {
+  "id": "b329a20b-aa10-30f0-bd62-9b9bc9abb400",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "Total Power Draw",
+  "type": "power",
+  "kind": "total-power-draw",
+  "units": "W",
+  "value": "0.50"
+ },
+ {
+  "id": "65707472-e1c1-3ab1-ba67-870fea99a260",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "Temp #1",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "40.00"
+ },
+ {
+  "id": "06da69b0-fcd7-3923-ae39-cf9b521e399e",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "VDD",
+  "type": "voltage",
+  "kind": "voltage-vdd",
+  "units": "V",
+  "value": "1.11"
+ },
+ {
+  "id": "5ea6faee-bb2e-37f8-8ab1-cb6f96a87671",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "VDDQ",
+  "type": "voltage",
+  "kind": "voltage-vddq",
+  "units": "V",
+  "value": "1.11"
+ },
+ {
+  "id": "825ec27a-2851-35c7-a245-72c9c554aa6b",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "VPP",
+  "type": "voltage",
+  "kind": "voltage-vpp",
+  "units": "V",
+  "value": "1.81"
+ },
+ {
+  "id": "666924f6-4752-34bd-be88-a992a4c35b76",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "Temp #2",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "39.00"
+ },
+ {
+  "id": "b073b258-aa46-31bc-9852-b9a2b80de74e",
+  "device": "",
+  "name": "Coolant Temp",
+  "type": "temperature",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "fa4fe511-a0e0-3085-91d4-5eced717fcab",
+  "device": "",
+  "name": "Pump",
+  "type": "pump",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "4181e2e8-1609-3626-820d-e5315db98774",
+  "device": "",
+  "name": "Fan #1",
+  "type": "fan",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "6b0afae2-5a82-3fe7-918a-e78f3b01938c",
+  "device": "",
+  "name": "Fan #2",
+  "type": "fan",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "cdb41a4a-86ad-396e-8872-5c48db509082",
+  "device": "",
+  "name": "Fan #3",
+  "type": "fan",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "1ce3d9bb-eb61-344e-b445-edc68d635364",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Temp #1",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "34.00"
+ },
+ {
+  "id": "e14f89bf-e823-33b5-b1fc-0aa2e387d3bb",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Temp #2",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "60.00"
+ },
+ {
+  "id": "adfe641e-5a3b-33c7-834a-f465693c90df",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Fan #1",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "2045.45"
+ },
+ {
+  "id": "17217624-16dd-33b3-a697-4479b4679aa0",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Fan #2",
+  "type": "fan",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "4c7c2182-7d0a-3b92-b6ca-bd66b73eca96",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "VCPU",
+  "type": "voltage",
+  "kind": "voltage-core",
+  "units": "V",
+  "value": "1.34"
+ },
+ {
+  "id": "5e5fac95-2f86-3839-87cc-79a43dbfa66e",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Temp #3",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "56.00"
+ },
+ {
+  "id": "29514cee-3453-3d89-b329-b610e5715e26",
+  "device": "AMD Ryzen 9 9900X",
+  "name": "Package",
+  "type": "temperature",
+  "kind": "package",
+  "units": "°C",
+  "value": "55.75"
+ },
+ {
+  "id": "cbe6f693-c276-3228-a2c6-c66dbb81b2cc",
+  "device": "AMD Ryzen 9 9900X",
+  "name": "Load",
+  "type": "load",
+  "kind": "default",
+  "units": "%",
+  "value": "8.69"
+ },
+ {
+  "id": "d15504c3-5141-3ce2-95d0-ed53fdd1de00",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Temp #1",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "49.00"
+ },
+ {
+  "id": "e1f50a98-4f59-3478-8a88-4318ff6e345e",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Temp #2",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "50.00"
+ },
+ {
+  "id": "a730a5cf-a077-357a-adae-8beb9d26891c",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Temp #3",
+  "type": "temperature",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "dffc2176-e3a5-3374-9e6f-4d72062305a9",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Fan #1",
+  "type": "fan",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "44997acf-d94d-366c-88fd-2820a7259b9e",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Fan #2",
+  "type": "fan",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "8830c311-feed-3722-b2b8-e9f86fcd93e2",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Load",
+  "type": "load",
+  "kind": "gpu-load",
+  "units": "%",
+  "value": "0.00"
+ },
+ {
+  "id": "f359ff9c-c3d1-352a-bcab-bb73637e478d",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Memory Load",
+  "type": "load",
+  "kind": "memory-load",
+  "units": "%",
+  "value": "0.06"
+ },
+ {
+  "id": "3982d94e-bc05-3e61-ad11-966145fec8ad",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Frame Buffer",
+  "type": "load",
+  "kind": "frame-buffer-load",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "471d2dcb-1de5-3f35-b421-f8f450e65c6d",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Video Engine",
+  "type": "load",
+  "kind": "video-engine-load",
+  "units": "%",
+  "value": "0.00"
+ },
+ {
+  "id": "3235cfb6-0a77-3387-bddb-bd35967d9e30",
+  "device": "AMD Radeon(TM) Graphics",
+  "name": "Bus Interface",
+  "type": "load",
+  "kind": "bus-interface-load",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "5102527e-a209-31f0-be06-420ca070b72e",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "DRAM Frequency",
+  "type": "dram-frequency",
+  "kind": "default",
+  "units": "MHz",
+  "value": "2394.26"
+ },
+ {
+  "id": "31beea91-0828-3d27-8cac-338a1af8a030",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "CAS# Latency (CL)",
+  "type": "cas-latency",
+  "kind": "default",
+  "units": "clocks",
+  "value": "40.00"
+ },
+ {
+  "id": "3d1fcd18-8198-3fe9-b15d-2b7441de27c1",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "RAS# to CAS# Delay (tRCD)",
+  "type": "ras-to-cas-delay",
+  "kind": "default",
+  "units": "clocks",
+  "value": "40.00"
+ },
+ {
+  "id": "079b4744-da21-326f-8660-bb9c566a5c30",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "RAS# Precharge (tRP)",
+  "type": "ras-precharge",
+  "kind": "default",
+  "units": "clocks",
+  "value": "40.00"
+ },
+ {
+  "id": "8c41944d-ebe8-36b1-86b0-7ad9d2fc99a5",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "Cycle Time (tRAS)",
+  "type": "cycle-time",
+  "kind": "default",
+  "units": "clocks",
+  "value": "77.00"
+ },
+ {
+  "id": "bdbb91be-e34f-3ed7-a153-f95e66d53ae3",
+  "device": "VENGEANCE RGB DDR5",
+  "name": "Command Rate (CR)",
+  "type": "command-rate",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "214c7dd1-6a7e-3753-a895-b672288773cf",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Temp #4",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "44.00"
+ },
+ {
+  "id": "fdcfb3eb-78b1-3d2b-93f5-ad82cb494466",
+  "device": "Gigabyte Technology Co., Ltd. X870E AORUS PRO",
+  "name": "Temp #5",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "40.00"
+ },
+ {
+  "id": "101e13ee-99c0-350a-8810-626c781a836b",
+  "device": "",
+  "name": "HS80",
+  "type": "battery-status",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "3dd1b8fc-7e6e-3f7e-98de-24ed1749cbac",
+  "device": "",
+  "name": "HS80",
+  "type": "battery-charge",
+  "kind": "default",
+  "units": "",
+  "value": ""
+ },
+ {
+  "id": "af6f8075-17d0-3952-8f60-54f9a06f4f11",
+  "device": "AMD Ryzen 9 9900X",
+  "name": "Temp #1",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "46.25"
+ },
+ {
+  "id": "40e68df7-70d8-3ce6-9eee-54beffac27b6",
+  "device": "AMD Ryzen 9 9900X",
+  "name": "Temp #2",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "30.75"
+ },
+ {
+  "id": "f960a173-a6e8-38f1-9d3a-51a5d1c13a75",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Load",
+  "type": "load",
+  "kind": "gpu-load",
+  "units": "%",
+  "value": "31.00"
+ },
+ {
+  "id": "58440ca9-4942-300d-bdb3-1af695123f3f",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Memory Load",
+  "type": "load",
+  "kind": "memory-load",
+  "units": "%",
+  "value": "12.36"
+ },
+ {
+  "id": "7d4d10ac-2fa5-321e-9bef-2767ecc96e76",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Frame Buffer",
+  "type": "load",
+  "kind": "frame-buffer-load",
+  "units": "%",
+  "value": "2.00"
+ },
+ {
+  "id": "bc5c4b10-d299-3f1f-bc61-a5e4c8018f71",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Video Engine",
+  "type": "load",
+  "kind": "video-engine-load",
+  "units": "%",
+  "value": "0.00"
+ },
+ {
+  "id": "224abbce-bf3e-3a36-9a5b-5c02bc031ab8",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Bus Interface",
+  "type": "load",
+  "kind": "bus-interface-load",
+  "units": "%",
+  "value": "3.00"
+ },
+ {
+  "id": "722c1a16-a188-37d9-8e76-aea5a19f7840",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Temp #1",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "48.00"
+ },
+ {
+  "id": "293032c3-cffd-31d7-aeda-6a3051a89883",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Temp #2",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "52.97"
+ },
+ {
+  "id": "b1304535-595c-388b-8a6e-4b59dfe31c72",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Temp #3",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "41.88"
+ },
+ {
+  "id": "7a2f1a47-b4c9-3202-82cc-d0e803712a39",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Fan #1",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "0.00"
+ },
+ {
+  "id": "ec59277d-4af9-39a1-979f-d3b263e95691",
+  "device": "NVIDIA GeForce RTX 4070 Ti SUPER",
+  "name": "Fan #2",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "0.00"
+ },
+ {
+  "id": "0b5c3f36-08a1-391e-b41e-e8f4a71442f0",
+  "device": "HS80",
+  "name": "HS80",
+  "type": "battery-status",
+  "kind": "default",
+  "units": "",
+  "value": "Charging"
+ },
+ {
+  "id": "4408d200-9eb8-3903-b963-71e613fa2795",
+  "device": "HS80",
+  "name": "HS80",
+  "type": "battery-charge",
+  "kind": "default",
+  "units": "%",
+  "value": "97.00"
+ },
+ {
+  "id": "51e22508-3740-39c1-ac13-3240d31e0360",
+  "device": "System",
+  "name": "FPS",
+  "type": "fps",
+  "kind": "default",
+  "units": "",
+  "value": "20.00"
+ },
+ {
+  "id": "35e10f2e-4e0a-33d8-988e-a9d532da52dc",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK TITAN II: Coolant Temp",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "28.40"
+ },
+ {
+  "id": "978e605b-28b2-3c09-a504-69c7cb908cea",
+  "device": "iCUE LINK System Hub",
+  "name": "5 inch LCD Screen Module: Temp #1",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "37.40"
+ },
+ {
+  "id": "dda4712b-8225-3b80-b278-6bc3100fd9d1",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK RX360 II RGB: Temp",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "23.30"
+ },
+ {
+  "id": "6ada1b43-c1ac-3b91-9608-f1906cbe0580",
+  "device": "iCUE LINK System Hub",
+  "name": "5 inch LCD Screen Module: Temp #2",
+  "type": "temperature",
+  "kind": "default",
+  "units": "°C",
+  "value": "31.80"
+ },
+ {
+  "id": "51fb011a-34fb-3e3e-9268-29404cca9c95",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK TITAN II: Pump",
+  "type": "pump",
+  "kind": "default",
+  "units": "RPM",
+  "value": "2068.00"
+ },
+ {
+  "id": "0030f3ff-db0a-3ced-bfba-42baf53af0c7",
+  "device": "iCUE LINK System Hub",
+  "name": "5 inch LCD Screen Module: VRM Fan",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "2085.00"
+ },
+ {
+  "id": "3c68c534-5998-3122-88e8-8cc9e7716fc5",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK LX RGB #1: Fan",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "1159.00"
+ },
+ {
+  "id": "d12a7939-84dc-3483-92b0-2b5d0c6132fa",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK RX360 II RGB: Fan",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "1204.00"
+ },
+ {
+  "id": "7e3d64c0-a78c-38e5-af69-c728f645744f",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK LX RGB #2: Fan",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "1140.00"
+ },
+ {
+  "id": "05aed4aa-0550-3257-a3f1-7b9166277ebd",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK LX RGB #3: Fan",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "1149.00"
+ },
+ {
+  "id": "49c2ea0f-f5a4-3d4e-8631-20da95e3d274",
+  "device": "iCUE LINK System Hub",
+  "name": "iCUE LINK LX RGB #4: Fan",
+  "type": "fan",
+  "kind": "default",
+  "units": "RPM",
+  "value": "1147.00"
+ }
+]

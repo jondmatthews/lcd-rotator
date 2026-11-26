@@ -2,6 +2,7 @@
 // Run via `npm run smoke` (builds the display and packages the widget first).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +16,14 @@ const bundlePath = path.join(root, 'dist/display/display.js');
 const widgetPage = path.join(root, 'dist/widget-src/index.html');
 const TIMEOUT = 15_000;
 
+// A fake Open-Meteo so the weather row can be tested without the internet.
+const fakeMeteo = http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ current: { temperature_2m: 71.6, weather_code: 2 }, daily: { temperature_2m_max: [75.2], temperature_2m_min: [59.9] } }));
+});
+await new Promise((r) => fakeMeteo.listen(0, '127.0.0.1', r));
+const meteoUrl = `http://127.0.0.1:${fakeMeteo.address().port}`;
+
 const port = await new Promise((resolve) => {
   const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
 });
@@ -24,7 +33,7 @@ const pageUrl = `${pathToFileURL(widgetPage).href}?server=${encodeURIComponent(b
 let server = null;
 function startServer() {
   server = spawn(process.execPath, ['server/main.ts'], {
-    cwd: root, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, OPEN_METEO_URL: meteoUrl }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (d) => { if (process.env.SMOKE_VERBOSE) process.stdout.write(`[server] ${d}`); });
   server.stderr.on('data', (d) => process.stderr.write(`[server] ${d}`));
@@ -74,7 +83,7 @@ try {
 
   step = '2 command';
   const { config } = await api('GET', '/api/state');
-  await api('PUT', '/api/slides', config.slides.map((s) => ({ ...s, enabled: true, durationSec: 3 })));
+  await api('PUT', '/api/slides', { version: config.slidesVersion, slides: config.slides.map((s) => ({ ...s, enabled: true, durationSec: 3 })) });
   await api('POST', '/api/commands', { name: 'goto', slideId: 'clock-1' });
   await api('POST', '/api/commands', { name: 'next' });
   await waitFor('current is test-card-1', async () => (await api('GET', '/api/state')).current?.slideId === 'test-card-1');
@@ -89,6 +98,45 @@ try {
     document.body.appendChild(s);
   });
   await waitFor('smoke-boom in logs', async () => (await api('GET', '/api/logs')).some((l) => l.msg.includes('smoke-boom')));
+  pass(step);
+
+  step = '9 control page pause';
+  const control = await browser.newPage();
+  await control.setViewport({ width: 390, height: 844 });
+  await control.goto(`${base}/control/#/now`);
+  await control.waitForSelector('[data-testid="pause"]', { timeout: TIMEOUT });
+  await control.click('[data-testid="pause"]');
+  await waitFor('current paused', async () => (await api('GET', '/api/state')).current?.paused === true);
+  pass(step);
+
+  step = '10 system stats from the Slides page';
+  await control.goto(`${base}/control/#/slides`);
+  await control.waitForSelector('select[aria-label="Slide type"] option[value="system-stats"]', { timeout: TIMEOUT });
+  await control.select('select[aria-label="Slide type"]', 'system-stats');
+  await new Promise((r) => setTimeout(r, 100));   // let the page re-render with the new choice
+  await control.click('[data-testid="add"]');
+  await control.waitForSelector('[data-slide="system-stats-1"]', { timeout: TIMEOUT }).catch(async (e) => {
+    const ids = await control.evaluate(() => [...document.querySelectorAll('[data-slide]')].map((n) => n.getAttribute('data-slide')));
+    throw new Error(`${e.message}; slides on page: ${ids.join(', ')}`);
+  });
+  await control.waitForSelector('[data-testid="save"]:not([disabled])', { timeout: TIMEOUT });
+  await control.click('[data-testid="save"]');
+  await waitFor('system-stats saved', async () => (await api('GET', '/api/state')).config.slides.some((s) => s.type === 'system-stats'));
+  await waitFor('sensor roles defaulted from the mock catalog', async () => (await api('GET', '/api/state')).config.sensorMap.coolant !== null);
+  await api('POST', '/api/commands', { name: 'goto', slideId: 'system-stats-1' });
+  await waitFor('coolant reading on the LCD', async () => /^\d+°$/.test(await page.evaluate(() =>
+    document.querySelector('.slide.active[data-slide-type="system-stats"] [data-role="coolant"] .ss-value')?.textContent ?? '')));
+  pass(step);
+
+  step = '11 weather row';
+  const st = await api('GET', '/api/state');
+  await api('PUT', '/api/slides', { version: st.config.slidesVersion, slides: st.config.slides.map((s) =>
+    s.id === 'clock-1' ? { ...s, settings: { ...s.settings, location: { name: 'Ann Arbor, Michigan', lat: 42.27, lon: -83.74 } } } : s) });
+  await api('POST', '/api/commands', { name: 'goto', slideId: 'clock-1' });
+  await waitFor('weather row shows a temperature', async () => /72°/.test(await page.evaluate(() =>
+    document.querySelector('.slide.active[data-slide-type="clock-weather"] .cw-weather:not([hidden])')?.textContent ?? '')));
+  await api('POST', '/api/commands', { name: 'resume' });
+  await control.close();
   pass(step);
 
   step = '4 server down keeps rotating';
@@ -131,4 +179,5 @@ try {
   await browser.close();
   await stopServer();
   fs.rmSync(dataDir, { recursive: true, force: true });
+  fakeMeteo.close();
 }

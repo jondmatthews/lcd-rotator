@@ -60,3 +60,17 @@ test('parseCommand rejects interrupt holdSec above one hour', () => {
   assert.equal(parseCommand({ name: 'interrupt', slideId: 'a', holdSec: 3601 }), null);
   assert.ok(parseCommand({ name: 'interrupt', slideId: 'a', holdSec: 3600 }));
 });
+
+test('sensorValues message: string values only', () => {
+  assert.deepEqual(parseClientMessage(JSON.stringify({ t: 'sensorValues', values: { a: '1', b: '2.5' } })), { t: 'sensorValues', values: { a: '1', b: '2.5' } });
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'sensorValues', values: { a: 1 } })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'sensorValues', values: [] })), null);
+});
+
+test('normalizePrefs reads the current shape and the legacy single units', async () => {
+  const { normalizePrefs } = await import('./protocol.ts');
+  assert.deepEqual(normalizePrefs({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }), { sensorUnits: 'C', weatherUnits: 'F', clock24h: true });
+  assert.deepEqual(normalizePrefs({ units: 'F', clock24h: false }), { sensorUnits: 'F', weatherUnits: 'F', clock24h: false });
+  assert.deepEqual(normalizePrefs(undefined), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
+  assert.deepEqual(normalizePrefs({ sensorUnits: 'K' }), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
+});

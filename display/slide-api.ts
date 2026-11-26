@@ -1,6 +1,6 @@
 // The contract every slide type implements. See slides/README.md.
 import type { Logger } from './log.ts';
-import type { Prefs } from '../shared/protocol.ts';
+import type { Prefs, SensorRole } from '../shared/protocol.ts';
 
 export type SettingKind = 'text' | 'number' | 'boolean' | 'select' | 'sensor' | 'location' | 'playlist' | 'duration';
 
@@ -18,6 +18,8 @@ export interface SlideContext {
   settings: Record<string, unknown>;
   prefs: Prefs;
   sensors: { value(id: string): string | null; onChange(cb: () => void): () => void };
+  /** The sensor mapped to a role (Sensors page), or null when unmapped or not reported by iCUE. */
+  sensor(role: SensorRole): { value: string | null; units: string; name: string } | null;
   /** fetch() against this slide type's own server part: `${server}/api/slides/${type}${path}` */
   api(path: string, init?: RequestInit): Promise<Response>;
   /** self-timed slides call this when they're finished */

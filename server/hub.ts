@@ -20,19 +20,28 @@ export interface Hub {
   clients(): ClientInfo[];
   current(): CurrentStatus | null;
   catalog(): SensorInfo[];
+  /** latest live reading per sensor id, as reported by the LCD */
+  sensorValues(): Record<string, string>;
   logs(since?: number): LogEntry[];
   close(): void;
 }
 
 // currentDisplayVersion: when given, a display that says hello with a different (non-"dev")
 // version is told to reload so it picks up the current bundle (e.g. after running a cached copy).
-export function createHub(opts: { store: Store; logLimit?: number; currentDisplayVersion?: () => string | null }): Hub {
+export function createHub(opts: {
+  store: Store;
+  logLimit?: number;
+  currentDisplayVersion?: () => string | null;
+  onCatalog?: (sensors: SensorInfo[], role: Role) => void;
+}): Hub {
   const logLimit = opts.logLimit ?? 2000;
   const wss = new WebSocketServer({ noServer: true });
   const registered = new Map<WebSocket, ClientInfo>();
   let nextId = 1;
   let current: CurrentStatus | null = null;
+  let currentFrom: WebSocket | null = null;   // the client whose status `current` holds
   let catalog: SensorInfo[] = [];
+  const liveValues: Record<string, string> = {};   // latest sensor readings from the LCD
   const logs: LogEntry[] = [];
 
   function addLog(entry: LogEntry): void {
@@ -76,10 +85,22 @@ export function createHub(opts: { store: Store; logLimit?: number; currentDispla
         case 'status':
           if (authoritative(info.role)) {
             current = { role: info.role, slideId: msg.slideId, paused: msg.paused, fpsLimit: msg.fpsLimit, at: Date.now() };
+            currentFrom = ws;
           }
           break;
         case 'sensorCatalog':
-          if (authoritative(info.role)) catalog = msg.sensors;
+          if (authoritative(info.role)) {
+            catalog = msg.sensors;
+            try {
+              opts.onCatalog?.(msg.sensors, info.role);
+            } catch (err) {
+              // A store error here must never take down the server that drives the LCD.
+              addLog({ at: Date.now(), role: info.role, level: 'error', msg: `hub: handling sensor catalog failed: ${err instanceof Error ? err.message : String(err)}` });
+            }
+          }
+          break;
+        case 'sensorValues':
+          if (authoritative(info.role)) Object.assign(liveValues, msg.values);
           break;
         case 'log': {
           const entry: LogEntry = { at: Date.now(), role: info.role, level: msg.level, msg: msg.msg };
@@ -89,8 +110,12 @@ export function createHub(opts: { store: Store; logLimit?: number; currentDispla
         }
       }
     });
-    ws.on('close', () => registered.delete(ws));
-    ws.on('error', () => registered.delete(ws));
+    const gone = () => {
+      registered.delete(ws);
+      if (currentFrom === ws) { current = null; currentFrom = null; }   // don't report a screen nobody is showing
+    };
+    ws.on('close', gone);
+    ws.on('error', gone);
   });
 
   return {
@@ -111,6 +136,7 @@ export function createHub(opts: { store: Store; logLimit?: number; currentDispla
     clients: () => [...registered.values()],
     current: () => current,
     catalog: () => catalog,
+    sensorValues: () => ({ ...liveValues }),
     logs: (since) => (since === undefined ? [...logs] : logs.filter((l) => l.at > since)),
     close() {
       for (const ws of wss.clients) ws.terminate();

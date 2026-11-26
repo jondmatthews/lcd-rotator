@@ -7,6 +7,9 @@ export interface AppConfig {
   libraryDir: string | null;
   displayBundlePath: string;
   widgetPackagePath: string;
+  controlIndexPath: string;
+  controlDistDir: string;
+  geocodeUrl: string;
 }
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -24,5 +27,8 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     libraryDir: env.LIBRARY_DIR ? path.resolve(env.LIBRARY_DIR) : null,
     displayBundlePath: path.join(repoRoot, 'dist/display/display.js'),
     widgetPackagePath: path.join(repoRoot, 'dist/widget/lcd-rotator.icuewidget'),
+    controlIndexPath: path.join(repoRoot, 'control/index.html'),
+    controlDistDir: path.join(repoRoot, 'dist/control'),
+    geocodeUrl: (env.OPEN_METEO_GEOCODE_URL ?? 'https://geocoding-api.open-meteo.com').replace(/\/+$/, ''),
   };
 }

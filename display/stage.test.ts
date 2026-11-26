@@ -9,7 +9,7 @@ import type { Prefs, SlideInstance } from '../shared/protocol.ts';
 const windows: Window[] = [];
 afterEach(async () => { for (const w of windows.splice(0)) await w.happyDOM.close(); });
 
-const prefs: Prefs = { units: 'C', clock24h: false };
+const prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false };
 const inst = (id: string, type = 'ok', settings: Record<string, unknown> = {}): SlideInstance =>
   ({ id, type, enabled: true, durationSec: 5, settings });
 

@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { CONFIG_KEY, loadCachedConfig, saveCachedConfig } from './config-cache.ts';
 import type { DisplayConfig } from '../shared/protocol.ts';
+import { emptySensorMap } from '../shared/sensor-roles.ts';
 
 const cfg: DisplayConfig = {
   version: 3,
+  slidesVersion: 2,
   slides: [{ id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} }],
-  prefs: { units: 'C', clock24h: true },
+  prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: true },
+  sensorMap: emptySensorMap(),
 };
 const storage = () => new Window().localStorage as unknown as Storage;
 

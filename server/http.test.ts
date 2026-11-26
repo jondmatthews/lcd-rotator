@@ -10,6 +10,8 @@ import { createHub } from './hub.ts';
 import { openStore, type Store } from './store.ts';
 import { loadConfig } from './config.ts';
 import type { BundleSource } from './bundle.ts';
+import type { SlideServerPart } from './slide-servers.ts';
+import { emptySensorMap, recommend } from '../shared/sensor-roles.ts';
 import type { ServerMessage } from '../shared/protocol.ts';
 
 let cleanup: (() => Promise<void>)[] = [];
@@ -21,12 +23,22 @@ function fakeBundle(initial: { version: string; code: string } | null): BundleSo
   return { current: () => cur, onChange: (cb) => { cbs.push(cb); }, close() {}, set(b) { cur = b; cbs.forEach((c) => c()); } };
 }
 
-async function setup(bundle = fakeBundle(null)): Promise<{ base: string; store: Store; tmp: string }> {
+interface SetupOpts { slideServers?: Map<string, SlideServerPart>; fetchImpl?: typeof fetch }
+async function setup(bundle = fakeBundle(null), opts: SetupOpts = {}): Promise<{ base: string; store: Store; tmp: string }> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-http-'));
-  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0' }), widgetPackagePath: path.join(tmp, 'w.icuewidget') };
+  fs.mkdirSync(path.join(tmp, 'control-dist'));
+  fs.writeFileSync(path.join(tmp, 'control-index.html'), '<!DOCTYPE html><title>control</title>');
+  fs.writeFileSync(path.join(tmp, 'control-dist', 'control.js'), 'console.log(1)');
+  const config = {
+    ...loadConfig({ DATA_DIR: tmp, PORT: '0' }),
+    widgetPackagePath: path.join(tmp, 'w.icuewidget'),
+    controlIndexPath: path.join(tmp, 'control-index.html'),
+    controlDistDir: path.join(tmp, 'control-dist'),
+    geocodeUrl: 'http://geo.test',
+  };
   const store = openStore(path.join(tmp, 'r.db'));
   const hub = createHub({ store });
-  const server = createServer({ config, store, hub, bundle });
+  const server = createServer({ config, store, hub, bundle, slideServers: opts.slideServers ?? new Map(), fetchImpl: opts.fetchImpl });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   cleanup.push(async () => { hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); store.close(); });
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, tmp };
@@ -70,7 +82,7 @@ test('PUT /api/slides with invalid JSON is 400', async () => {
 test('PUT /api/slides with duplicate ids is 400 and store unchanged', async () => {
   const { base, store } = await setup();
   const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
-  const r = await fetch(base + '/api/slides', json([s, s]));
+  const r = await fetch(base + '/api/slides', json({ version: 1, slides: [s, s] }));
   assert.equal(r.status, 400);
   assert.match((await r.json()).error, /duplicate/);
   assert.equal(store.getConfig().version, 1);
@@ -85,7 +97,7 @@ test('PUT /api/slides valid → 200 and connected display gets new config', asyn
   ws.on('message', (d) => configs.push(JSON.parse(String(d))));
   ws.send(JSON.stringify({ t: 'hello', role: 'device', displayVersion: 'v', loaderVersion: '1', bootPath: 'live', viewport: [1256, 696], deviceId: null }));
   const s = { id: 'only', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
-  const r = await fetch(base + '/api/slides', json([s]));
+  const r = await fetch(base + '/api/slides', json({ version: 1, slides: [s] }));
   assert.equal(r.status, 200);
   assert.equal((await r.json()).version, 2);
   const end = Date.now() + 2000;
@@ -97,10 +109,10 @@ test('PUT /api/slides valid → 200 and connected display gets new config', asyn
 
 test('PATCH /api/prefs validates', async () => {
   const { base } = await setup();
-  assert.equal((await fetch(base + '/api/prefs', { ...json({ units: 'K' }), method: 'PATCH' })).status, 400);
-  const ok = await fetch(base + '/api/prefs', { ...json({ units: 'F' }), method: 'PATCH' });
+  assert.equal((await fetch(base + '/api/prefs', { ...json({ weatherUnits: 'K' }), method: 'PATCH' })).status, 400);
+  const ok = await fetch(base + '/api/prefs', { ...json({ weatherUnits: 'F' }), method: 'PATCH' });
   assert.equal(ok.status, 200);
-  assert.equal((await ok.json()).prefs.units, 'F');
+  assert.equal((await ok.json()).prefs.weatherUnits, 'F');
 });
 
 test('POST /api/commands rejects unknown and reports reach', async () => {
@@ -125,7 +137,7 @@ test('GET /api/state, /api/logs, /api/sensors', async () => {
   assert.equal(state.current, null);
   assert.equal(state.displayVersion, null);
   assert.deepEqual(await (await fetch(base + '/api/logs?since=0')).json(), []);
-  assert.deepEqual(await (await fetch(base + '/api/sensors')).json(), []);
+  assert.deepEqual((await (await fetch(base + '/api/sensors')).json()).catalog, []);
 });
 
 test('widget download is 404 when missing and an attachment when present', async () => {
@@ -148,11 +160,144 @@ test('display dev page loads the bundle at 1256x696', async () => {
   assert.match(html, /__rotatorBoot/);
 });
 
-test('root and dev pages are HTML', async () => {
+test('root redirects to the control page; /dev is gone', async () => {
   const { base } = await setup();
-  for (const p of ['/', '/dev']) {
-    const r = await fetch(base + p);
-    assert.equal(r.status, 200, p);
-    assert.match(r.headers.get('content-type') ?? '', /text\/html/);
-  }
+  const r = await fetch(base + '/', { redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), '/control/');
+  assert.equal((await fetch(base + '/dev')).status, 404);
+});
+
+test('control page index and assets', async () => {
+  const { base } = await setup();
+  const index = await fetch(base + '/control/');
+  assert.equal(index.status, 200);
+  assert.match(index.headers.get('content-type') ?? '', /text\/html/);
+  const js = await fetch(base + '/control/control.js');
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get('content-type') ?? '', /javascript/);
+  assert.equal((await fetch(base + '/control/nope.js')).status, 404);
+  assert.equal((await fetch(base + '/control/..%2f..%2fr.db')).status, 404);
+});
+
+test('PUT /api/slides 409 on a stale version returns the current config', async () => {
+  const { base, store } = await setup();
+  const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
+  assert.equal((await fetch(base + '/api/slides', json({ version: 1, slides: [s] }))).status, 200);
+  const r = await fetch(base + '/api/slides', json({ version: 1, slides: [{ ...s, id: 'b' }] }));
+  assert.equal(r.status, 409);
+  const body = await r.json();
+  assert.match(body.error, /changed/);
+  assert.equal(body.config.version, 2);
+  assert.deepEqual(store.getConfig().slides.map((x) => x.id), ['a']);
+});
+
+test('PUT /api/slides requires {version, slides}', async () => {
+  const { base } = await setup();
+  assert.equal((await fetch(base + '/api/slides', json([]))).status, 400);
+  assert.equal((await fetch(base + '/api/slides', json({ slides: [] }))).status, 400);
+});
+
+test('GET /api/slide-types lists registered slides with their settings', async () => {
+  const { base } = await setup();
+  const types = await (await fetch(base + '/api/slide-types')).json();
+  const tc = types.find((t: { type: string }) => t.type === 'test-card');
+  assert.ok(tc && tc.name && tc.version);
+  assert.equal(tc.settings[0].key, 'fps');
+  assert.equal(typeof tc.mount, 'undefined');
+});
+
+test('sensors API: state, choices, map and hidden devices', async () => {
+  const { base, store } = await setup();
+  const catalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../shared/fixtures/device-catalog.json'), 'utf8'));
+  store.saveCatalog(catalog);
+  const s = await (await fetch(base + '/api/sensors')).json();
+  assert.equal(s.catalog.length, catalog.length);
+  assert.deepEqual(s.map, recommend(catalog), 'effective map defaults to the recommendation');
+  assert.deepEqual(s.chosen, emptySensorMap());
+  assert.equal(s.choices.coolant.recommended.name, 'iCUE LINK TITAN II: Coolant Temp');
+  const t3 = catalog.find((x: { device: string; name: string }) => x.device.startsWith('NVIDIA') && x.name === 'Temp #3').id;
+  const put = await fetch(base + '/api/sensors/map', json({ gpuTemp: t3 }));
+  assert.equal(put.status, 200);
+  assert.equal((await put.json()).sensorMap.gpuTemp, t3);
+  assert.equal((await (await fetch(base + '/api/sensors')).json()).chosen.gpuTemp, t3);
+  assert.equal((await fetch(base + '/api/sensors/map', json({ fan: 'x' }))).status, 400);
+  const hid = await fetch(base + '/api/sensors/hidden-devices', json(['HS80']));
+  assert.deepEqual(await hid.json(), { hiddenDevices: ['HS80'] });
+  assert.equal((await fetch(base + '/api/sensors/hidden-devices', json('HS80'))).status, 400);
+});
+
+test('GET /api/geocode proxies Open-Meteo and shapes results', async () => {
+  const calls: string[] = [];
+  const signals: unknown[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    calls.push(String(url));
+    signals.push(init?.signal);
+    return new Response(JSON.stringify({ results: [{ name: 'Ann Arbor', admin1: 'Michigan', country: 'United States', latitude: 42.27, longitude: -83.74 }] }));
+  }) as typeof fetch;
+  const { base } = await setup(undefined, { fetchImpl });
+  assert.deepEqual(await (await fetch(base + '/api/geocode?q=a')).json(), []);
+  const r = await (await fetch(base + '/api/geocode?q=Ann%20Arbor')).json();
+  assert.deepEqual(r, [{ name: 'Ann Arbor', admin1: 'Michigan', country: 'United States', lat: 42.27, lon: -83.74 }]);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!, /^http:\/\/geo\.test\/v1\/search\?name=Ann\+Arbor&count=5/);
+  assert.ok(signals[0] instanceof AbortSignal, 'geocode has a timeout');
+});
+
+test('GET /api/geocode upstream failure is 502', async () => {
+  const fetchImpl = (async () => { throw new Error('offline'); }) as unknown as typeof fetch;
+  const { base } = await setup(undefined, { fetchImpl });
+  const r = await fetch(base + '/api/geocode?q=Detroit');
+  assert.equal(r.status, 502);
+  assert.ok((await r.json()).error);
+});
+
+test('slide server parts are dispatched by type', async () => {
+  const seen: unknown[] = [];
+  const part: SlideServerPart = {
+    type: 'echo',
+    async handle(req) { seen.push({ method: req.method, path: req.path, q: req.query.get('x'), body: req.body }); return { status: 201, body: { ok: true } }; },
+  };
+  const { base } = await setup(undefined, { slideServers: new Map([['echo', part]]) });
+  const r = await fetch(base + '/api/slides/echo/hello/world?x=1');
+  assert.equal(r.status, 201);
+  assert.deepEqual(await r.json(), { ok: true });
+  const p = await fetch(base + '/api/slides/echo/post', { method: 'POST', body: JSON.stringify({ a: 1 }) });
+  assert.equal(p.status, 201);
+  assert.deepEqual(seen, [{ method: 'GET', path: '/hello/world', q: '1', body: undefined }, { method: 'POST', path: '/post', q: null, body: { a: 1 } }]);
+  assert.equal((await fetch(base + '/api/slides/nope/x')).status, 404);
+});
+
+test('a throwing slide server part is a 500, not a crash', async () => {
+  const part: SlideServerPart = { type: 'boom', async handle() { throw new Error('kaboom'); } };
+  const { base } = await setup(undefined, { slideServers: new Map([['boom', part]]) });
+  const r = await fetch(base + '/api/slides/boom/x');
+  assert.equal(r.status, 500);
+  assert.equal((await fetch(base + '/api/state')).status, 200);
+});
+
+test('/api/sensors shows live values from the LCD over the saved snapshot', async () => {
+  const { base, store } = await setup();
+  const catalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../shared/fixtures/device-catalog.json'), 'utf8'));
+  store.saveCatalog(catalog);
+  const coolant = catalog.find((s: { name: string }) => s.name === 'iCUE LINK TITAN II: Coolant Temp');
+  const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  await new Promise((r) => ws.once('open', r));
+  cleanup.push(async () => { ws.close(); });
+  ws.send(JSON.stringify({ t: 'hello', role: 'device', displayVersion: 'v', loaderVersion: '2', bootPath: 'live', viewport: [1256, 696], deviceId: null }));
+  ws.send(JSON.stringify({ t: 'sensorValues', values: { [coolant.id]: '31.25' } }));
+  const end = Date.now() + 2000;
+  let s;
+  do { s = await (await fetch(base + '/api/sensors')).json(); } while (s.choices.coolant.recommended.value !== '31.25' && Date.now() < end && await new Promise((r) => setTimeout(r, 20)) === undefined);
+  assert.equal(s.choices.coolant.recommended.value, '31.25');
+  assert.equal(s.catalog.find((x: { id: string }) => x.id === coolant.id).value, '31.25');
+});
+
+test('a prefs change between loading and saving slides is not a conflict', async () => {
+  const { base } = await setup();
+  const { config } = await (await fetch(base + '/api/state')).json();
+  await fetch(base + '/api/prefs', { ...json({ sensorUnits: 'F' }), method: 'PATCH' });
+  const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
+  const r = await fetch(base + '/api/slides', json({ version: config.slidesVersion, slides: [s] }));
+  assert.equal(r.status, 200);
 });

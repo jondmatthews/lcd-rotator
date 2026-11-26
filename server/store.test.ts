@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore, StoreError } from './store.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { openStore, StoreConflict, StoreError } from './store.ts';
+import { emptySensorMap, recommend } from '../shared/sensor-roles.ts';
 import type { SlideInstance } from '../shared/protocol.ts';
 
 const tmpDb = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-store-')), 'sub', 'rotator.db');
@@ -18,7 +20,7 @@ test('seeds defaults on first open', () => {
     { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
     { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
   ]);
-  assert.deepEqual(c.prefs, { units: 'C', clock24h: false });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
   s.close();
 });
 
@@ -66,16 +68,17 @@ test('rejects non-array and malformed slides', () => {
 
 test('patchPrefs merges and bumps version', () => {
   const s = openStore(tmpDb());
-  const c = s.patchPrefs({ units: 'F' });
-  assert.deepEqual(c.prefs, { units: 'F', clock24h: false });
+  const c = s.patchPrefs({ weatherUnits: 'F' });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
   assert.equal(c.version, 2);
   s.close();
 });
 
 test('patchPrefs rejects invalid units', () => {
   const s = openStore(tmpDb());
-  assert.throws(() => s.patchPrefs({ units: 'K' as 'C' }), StoreError);
-  assert.equal(s.getConfig().prefs.units, 'C');
+  assert.throws(() => s.patchPrefs({ sensorUnits: 'K' as 'C' }), StoreError);
+  assert.throws(() => s.patchPrefs({ weatherUnits: 'K' as 'C' }), StoreError);
+  assert.equal(s.getConfig().prefs.sensorUnits, 'C');
   s.close();
 });
 
@@ -83,5 +86,151 @@ test('rejects durationSec above one day', () => {
   const s = openStore(tmpDb());
   assert.throws(() => s.setSlides([slide('a', { durationSec: 86_401 })]), StoreError);
   assert.doesNotThrow(() => s.setSlides([slide('a', { durationSec: 86_400 })]));
+  s.close();
+});
+
+const sensor = (id: string, device = 'D') => ({ id, device, name: id, type: 'temperature', kind: 'default', units: '°C', value: '1' });
+
+test('new store has schema 2 and an empty sensor map', () => {
+  const s = openStore(tmpDb());
+  assert.deepEqual(s.getConfig().sensorMap, emptySensorMap());
+  assert.deepEqual(s.getSensorState(), { map: emptySensorMap(), chosen: emptySensorMap(), hiddenDevices: [], catalog: [] });
+  s.close();
+});
+
+test('migrates a v1 database (keeps slides and prefs, adds sensor state)', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  s.setSlides([slide('keep')]);
+  s.patchPrefs({ sensorUnits: 'F' });
+  s.close();
+  const raw = new DatabaseSync(db);
+  raw.exec("DELETE FROM meta WHERE key IN ('schema', 'sensorMap', 'hiddenDevices', 'catalog')");
+  raw.close();
+  const s2 = openStore(db);
+  const c = s2.getConfig();
+  assert.deepEqual(c.slides.map((x) => x.id), ['keep']);
+  assert.equal(c.prefs.sensorUnits, 'F');
+  assert.deepEqual(c.sensorMap, emptySensorMap());
+  assert.deepEqual(s2.getSensorState().hiddenDevices, []);
+  s2.close();
+  const check = new DatabaseSync(db);
+  assert.equal((check.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string }).value, '2');
+  check.close();
+});
+
+test('stale version rejected', () => {
+  const s = openStore(tmpDb());
+  s.setSlides([slide('a')], 1);
+  assert.equal(s.getConfig().version, 2);
+  assert.throws(() => s.setSlides([slide('b')], 1), (e: unknown) => e instanceof StoreConflict && e instanceof StoreError);
+  assert.deepEqual(s.getConfig().slides.map((x) => x.id), ['a']);
+  s.setSlides([slide('c')]);   // no expectedVersion: no check
+  s.close();
+});
+
+test('setSensorMap merges and bumps version', () => {
+  const s = openStore(tmpDb());
+  s.setSensorMap({ coolant: 'c1' });
+  const c = s.setSensorMap({ pump: 'p1' });
+  assert.equal(c.version, 3);
+  assert.deepEqual(c.sensorMap, { ...emptySensorMap(), coolant: 'c1', pump: 'p1' });
+  s.close();
+});
+
+test('unknown role or bad id rejected', () => {
+  const s = openStore(tmpDb());
+  assert.throws(() => s.setSensorMap({ fanSpeed: 'x' } as never), StoreError);
+  assert.throws(() => s.setSensorMap({ pump: 5 } as never), StoreError);
+  assert.equal(s.getConfig().version, 1);
+  s.close();
+});
+
+test('hidden devices and catalog round-trip without bumping version', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  s.setHiddenDevices(['HS80', 'AMD Radeon(TM) Graphics']);
+  s.saveCatalog([sensor('a'), sensor('b', 'E')]);
+  assert.equal(s.getConfig().version, 1);
+  s.close();
+  const s2 = openStore(db);
+  const st = s2.getSensorState();
+  assert.deepEqual(st.hiddenDevices, ['HS80', 'AMD Radeon(TM) Graphics']);
+  assert.deepEqual(st.catalog.map((x) => x.id), ['a', 'b']);
+  assert.throws(() => s2.setHiddenDevices('HS80' as never), StoreError);
+  s2.close();
+});
+
+const fixture = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../shared/fixtures/device-catalog.json'), 'utf8'));
+
+test('sensorMap in config is the effective map; explicit choices are kept separately', () => {
+  const s = openStore(tmpDb());
+  s.saveCatalog(fixture);
+  const rec = recommend(fixture);
+  assert.deepEqual(s.getConfig().sensorMap, rec);
+  assert.deepEqual(s.getSensorState().chosen, emptySensorMap());
+  const t3 = fixture.find((x: { name: string; device: string }) => x.device.startsWith('NVIDIA') && x.name === 'Temp #3').id;
+  s.setSensorMap({ gpuTemp: t3 });
+  assert.equal(s.getConfig().sensorMap.gpuTemp, t3);
+  s.saveCatalog(fixture.filter((x: { id: string }) => x.id !== t3));   // sensor briefly missing
+  assert.equal(s.getConfig().sensorMap.gpuTemp, rec.gpuTemp);
+  assert.equal(s.getSensorState().chosen.gpuTemp, t3, 'choice survives');
+  s.saveCatalog(fixture);
+  assert.equal(s.getConfig().sensorMap.gpuTemp, t3);
+  s.setSensorMap({ gpuTemp: null });   // back to recommended
+  assert.equal(s.getConfig().sensorMap.gpuTemp, rec.gpuTemp);
+  s.close();
+});
+
+test('a live (unsaved) catalog drives the effective map without being persisted', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  s.setLiveCatalog([sensor('mock-coolant')].map((x) => ({ ...x, name: 'iCUE LINK TITAN II: Coolant Temp' })));
+  assert.equal(s.getConfig().sensorMap.coolant, 'mock-coolant');
+  assert.equal(s.getSensorState().catalog.length, 1);
+  s.close();
+  const s2 = openStore(db);
+  assert.deepEqual(s2.getSensorState().catalog, []);
+  assert.equal(s2.getConfig().sensorMap.coolant, null);
+  s2.close();
+});
+
+test('slide saves conflict only with slide saves, not prefs or sensor changes', () => {
+  const s = openStore(tmpDb());
+  const sv = s.getConfig().slidesVersion;
+  s.patchPrefs({ weatherUnits: 'F' });
+  s.setSensorMap({ pump: 'p1' });
+  assert.doesNotThrow(() => s.setSlides([slide('a')], sv));
+  assert.throws(() => s.setSlides([slide('b')], sv), StoreConflict);
+  s.close();
+});
+
+test('existing v2 databases get a slidesVersion', () => {
+  const db = tmpDb();
+  openStore(db).close();
+  const raw = new DatabaseSync(db);
+  raw.exec("DELETE FROM meta WHERE key = 'slidesVersion'");
+  raw.close();
+  const s = openStore(db);
+  assert.equal(typeof s.getConfig().slidesVersion, 'number');
+  assert.doesNotThrow(() => s.setSlides([slide('a')], s.getConfig().slidesVersion));
+  s.close();
+});
+
+test('a v1/v2 single units preference becomes separate sensor and weather units', () => {
+  const db = tmpDb();
+  openStore(db).close();
+  const raw = new DatabaseSync(db);
+  raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ units: 'F', clock24h: true }));
+  raw.close();
+  const s = openStore(db);
+  assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true });
+  s.close();
+});
+
+test('sensor and weather units are independent; legacy {units} sets both', () => {
+  const s = openStore(tmpDb());
+  assert.deepEqual(s.patchPrefs({ sensorUnits: 'C', weatherUnits: 'F' }).prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  assert.deepEqual(s.patchPrefs({ units: 'F' } as never).prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: false });
   s.close();
 });

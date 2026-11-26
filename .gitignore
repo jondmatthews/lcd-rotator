@@ -9,3 +9,5 @@ spike/server/results/
 spike/server/public/videos/
 .superpowers/
 display/slides.generated.ts
+server/slide-servers.generated.ts
+.claude/worktrees/

@@ -140,3 +140,15 @@ export function waitForSensorPlugin(win: any, sched: Scheduler, timeoutMs: numbe
     sched.setTimeout(() => finish(plugin()), timeoutMs);
   });
 }
+
+/** Sensor values that changed since the last call (updates `last`). Used to stream live readings. */
+export function collectChanged(ids: string[], value: (id: string) => string | null, last: Map<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of ids) {
+    const v = value(id);
+    if (v === null || last.get(id) === v) continue;
+    last.set(id, v);
+    out[id] = v;
+  }
+  return out;
+}
