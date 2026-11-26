@@ -73,7 +73,8 @@ const CSS = `
 [data-theme="signal"] .cw-hl { justify-content: space-between; font-size: 30px; font-weight: 500; letter-spacing: 0.1em; margin-top: 0; }
 [data-theme="signal"] .cw-lo { order: -1; }
 [data-theme="signal"] .cw-age { font-size: 24px; margin-top: 0; text-transform: uppercase; letter-spacing: 0.1em; }
-[data-theme="signal"] .cw-day { left: 72px; right: 72px; bottom: 52px; }
+[data-theme="signal"] .cw-day { left: 56px; right: 56px; bottom: 52px; }
+[data-theme="signal"] .cw-day svg { width: 100%; }   /* stretches to the frame; only horizontal lines show in Signal */
 [data-theme="signal"] .cw-day .cw-tick, [data-theme="signal"] .cw-day .cw-tick-major, [data-theme="signal"] .cw-day .cw-now,
 [data-theme="signal"] .cw-day-labels { display: none; }
 [data-theme="signal"] .cw-day .cw-base { stroke: var(--cell-off); stroke-width: 4; }
@@ -151,7 +152,7 @@ const dayScaleSvg = () => {
       ? `<line class="cw-tick-major" x1="${x}" y1="0" x2="${x}" y2="22"/>`
       : `<line class="cw-tick" x1="${x}" y1="10" x2="${x}" y2="22"/>`;
   }).join('');
-  return `<svg width="${DAY_W}" height="30" viewBox="0 -8 ${DAY_W} 30" aria-hidden="true">
+  return `<svg width="${DAY_W}" height="30" viewBox="0 -8 ${DAY_W} 30" preserveAspectRatio="none" aria-hidden="true">
     <line class="cw-base" x1="0" y1="22" x2="${DAY_W}" y2="22"/>
     <line class="cw-elapsed" x1="0" y1="22" x2="0" y2="22"/>
     ${ticks}

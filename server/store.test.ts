@@ -221,7 +221,7 @@ test('a v1/v2 single units preference becomes separate sensor and weather units'
   const db = tmpDb();
   openStore(db).close();
   const raw = new DatabaseSync(db);
-  raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ units: 'F', clock24h: true, theme: 'instrument' }));
+  raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ units: 'F', clock24h: true }));
   raw.close();
   const s = openStore(db);
   assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
