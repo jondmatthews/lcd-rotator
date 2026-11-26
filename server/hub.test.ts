@@ -43,7 +43,10 @@ async function connect(url: string, role?: Role): Promise<TestClient> {
     next: (pred = () => true) => {
       const seen = messages.find(pred);
       if (seen) { messages.splice(messages.indexOf(seen), 1); return Promise.resolve(seen); }
-      return new Promise((resolve) => waiters.push({ pred, resolve: (m) => { messages.splice(messages.indexOf(m), 1); resolve(m); } }));
+      return new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('timed out waiting for a server message')), 2000);
+        waiters.push({ pred, resolve: (m) => { clearTimeout(t); messages.splice(messages.indexOf(m), 1); resolve(m); } });
+      });
     },
   };
   if (role) {
@@ -155,6 +158,29 @@ test('disconnect removes client', async () => {
   assert.equal(hub.clients().length, 1);
   device.ws.close();
   await until(() => hub.clients().length === 0);
+});
+
+test('a display running an outdated bundle is told to reload on hello', async () => {
+  const store = openStore(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-hub-')), 'r.db'));
+  const hub = createHub({ store, currentDisplayVersion: () => 'v2' });
+  const server = http.createServer();
+  server.on('upgrade', (req, socket, head) => hub.handleUpgrade(req, socket, head));
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  cleanup.push(async () => { hub.close(); await new Promise((r) => server.close(r)); store.close(); });
+  const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`;
+
+  const hello = (displayVersion: string): ClientMessage => ({ t: 'hello', role: 'device', displayVersion, loaderVersion: '1', bootPath: 'cached', viewport: [1256, 696], deviceId: 'd' });
+  const old = await connect(url);
+  old.send(hello('v1'));
+  assert.deepEqual(await old.next((m) => m.t === 'command'), { t: 'command', command: { name: 'reload' } });
+
+  for (const v of ['v2', 'dev']) {
+    const c = await connect(url);
+    c.send(hello(v));
+    await c.next((m) => m.t === 'config');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(!c.messages.some((m) => m.t === 'command'), `no reload for ${v}`);
+  }
 });
 
 test('invalid message is logged as a warning, connection survives', async () => {

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>tr('LCD Rotator')</title>
+  <link rel="icon" href="resources/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="loader.css" />
+  <meta name="x-icue-property" content="serverUrl" data-label="tr('Server URL')" data-type="textfield" data-default="'__SERVER_URL__'" />
+  <script id="x-icue-groups" type="application/json">
+  [
+    {
+      "title": "tr('LCD Rotator')",
+      "properties": ["serverUrl"]
+    }
+  ]
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="fallback" hidden="hidden">
+    <div class="fb-time"></div>
+    <div class="fb-date"></div>
+    <div class="fb-msg">Waiting for server...</div>
+  </div>
+  <script src="loader.js"></script>
+</body>
+</html>

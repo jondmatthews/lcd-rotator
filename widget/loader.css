@@ -1,0 +1,9 @@
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+#fallback {
+  position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; background: #05070b; color: #f3f4f6; font-family: "Segoe UI", system-ui, sans-serif;
+}
+#fallback[hidden] { display: none; }
+#fallback .fb-time { font-size: 200px; font-weight: 200; line-height: 1; font-variant-numeric: tabular-nums; }
+#fallback .fb-date { font-size: 40px; color: #9ca3af; }
+#fallback .fb-msg { font-size: 24px; color: #6b7280; margin-top: 24px; }

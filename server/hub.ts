@@ -24,7 +24,9 @@ export interface Hub {
   close(): void;
 }
 
-export function createHub(opts: { store: Store; logLimit?: number }): Hub {
+// currentDisplayVersion: when given, a display that says hello with a different (non-"dev")
+// version is told to reload so it picks up the current bundle (e.g. after running a cached copy).
+export function createHub(opts: { store: Store; logLimit?: number; currentDisplayVersion?: () => string | null }): Hub {
   const logLimit = opts.logLimit ?? 2000;
   const wss = new WebSocketServer({ noServer: true });
   const registered = new Map<WebSocket, ClientInfo>();
@@ -62,6 +64,11 @@ export function createHub(opts: { store: Store; logLimit?: number }): Hub {
           bootPath: msg.bootPath, viewport: msg.viewport, connectedAt: Date.now(),
         });
         send(ws, { t: 'config', config: opts.store.getConfig() });
+        const want = opts.currentDisplayVersion?.();
+        if (want && msg.displayVersion !== 'dev' && msg.displayVersion !== want) {
+          addLog({ at: Date.now(), role: msg.role, level: 'info', msg: `hub: display ${msg.displayVersion} is outdated (${want}); reloading` });
+          send(ws, { t: 'command', command: { name: 'reload' } });
+        }
         return;
       }
       if (!info) return;

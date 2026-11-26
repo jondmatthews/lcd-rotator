@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="LCD Rotator">
+  <rect width="128" height="128" rx="28" fill="#0b0f17"/>
+  <rect x="22" y="38" width="84" height="52" rx="8" fill="none" stroke="#59c2ff" stroke-width="8"/>
+  <path d="M64 18a46 46 0 0 1 40 23" fill="none" stroke="#a78bfa" stroke-width="8" stroke-linecap="round"/>
+  <path d="M64 110a46 46 0 0 1-40-23" fill="none" stroke="#a78bfa" stroke-width="8" stroke-linecap="round"/>
+</svg>

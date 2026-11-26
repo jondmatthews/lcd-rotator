@@ -7,8 +7,8 @@ import { createServer } from './http.ts';
 
 const config = loadConfig(process.env);
 const store = openStore(path.join(config.dataDir, 'rotator.db'));
-const hub = createHub({ store });
 const bundle = watchBundle(config.displayBundlePath);
+const hub = createHub({ store, currentDisplayVersion: () => bundle.current()?.version ?? null });
 
 bundle.onChange(() => {
   const v = bundle.current()?.version;

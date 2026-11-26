@@ -1,0 +1,14 @@
+{
+  "author": "Jon Matthews",
+  "id": "com.jonmatthews.lcdrotator",
+  "name": "LCD Rotator",
+  "description": "Rotates through slides (clock, system stats, video) driven by your own LCD Rotator server. Install once; everything else is controlled from the server's web page.",
+  "version": "1.0.0",
+  "preview_icon": "resources/icon.svg",
+  "min_app_version": "5.54",
+  "min_framework_version": "1.10.0",
+  "os": [{ "platform": "windows" }],
+  "supported_devices": [{ "type": "pump_dashboard_lcd" }],
+  "required_plugins": ["widgetbuilder.sensorsdataprovider:Sensors:1.0"],
+  "permissions": []
+}
