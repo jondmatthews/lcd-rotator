@@ -5,7 +5,7 @@ import { Rotation, type Scheduler } from './rotation.ts';
 import { Connection } from './connection.ts';
 import { loadCachedConfig, saveCachedConfig } from './config-cache.ts';
 import { captureGlobalErrors, createLogger } from './log.ts';
-import { collectChanged, mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
+import { collectChanged, mockSensorSource, pluginSensorSource, serverSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
 import { Stage } from './stage.ts';
 import { shouldReload } from './reload-policy.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
@@ -14,6 +14,7 @@ import type { SlideContext } from './slide-api.ts';
 import { normalizeBackgrounds, normalizePrefs } from '../shared/protocol.ts';
 import { applyTheme } from './theme.ts';
 import { createBackground, preloadImage } from './background.ts';
+import { readThumbFlag, thumbConfig, THUMB_CONFIG_EVERY_MS } from './thumb.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
 interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
@@ -40,6 +41,8 @@ const SENSOR_VALUES_EVERY_MS = 5000;   // live readings for the control page's S
 const EMPTY: DisplayConfig = { version: 0, slidesVersion: 0, slides: [], prefs: normalizePrefs(undefined), sensorMap: emptySensorMap(), backgrounds: normalizeBackgrounds(undefined) };
 
 const boot: BootInfo = window.__rotatorBoot ?? { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
+// A theme card's preview on the control page: never connects as a display, logs to the server or caches.
+const thumb = readThumbFlag(window as { __rotatorThumb?: unknown });
 const role: Role = typeof iCUE === 'undefined' ? 'browser' : iCUE.isPreview === true ? 'preview' : 'device';
 const sched: Scheduler = {
   now: () => Date.now(),
@@ -55,8 +58,10 @@ if (!root) { root = document.createElement('div'); root.id = 'app'; document.bod
 applyTheme(root, undefined);   // the default look until the first config arrives
 
 // --- connection + logging ---------------------------------------------------
-let connection: Connection;
-const send = (m: ClientMessage) => connection?.send(m);
+let connection: Connection | undefined;   // none in preview mode
+const send = thumb
+  ? (m: ClientMessage) => { if (m.t === 'log' && (m.level === 'warn' || m.level === 'error')) console[m.level](m.msg, m.data); }
+  : (m: ClientMessage) => connection?.send(m);
 const log = createLogger(send, () => Date.now());
 const background = createBackground(root, { serverUrl: boot.serverUrl, preload: preloadImage, log });   // under every slide
 captureGlobalErrors(window, log);
@@ -159,50 +164,87 @@ function runCommand(c: Command): void {
 }
 
 // --- wire up -----------------------------------------------------------------
-connection = new Connection({
-  url: `${boot.serverUrl.replace(/^http/, 'ws')}/ws`,
-  sched,
-  onOpen() {
-    send({
-      t: 'hello', role, displayVersion: boot.version ?? 'dev', loaderVersion: boot.loaderVersion, bootPath: boot.path,
-      viewport: [window.innerWidth, window.innerHeight], deviceId: typeof device === 'undefined' ? null : device.deviceId ?? null,
-    });
-    lastSentValues.clear();   // the server may have restarted: resend everything
-    if (sensors && role !== 'preview') void sensors.list().then((list) => send({ t: 'sensorCatalog', sensors: list }));
-  },
-  onMessage(m) {
-    if (m.t === 'config') { saveCachedConfig(localStorage, m.config); applyConfig(m.config); }
-    else runCommand(m.command);
-  },
-});
+if (thumb) startThumb(thumb.theme);
+else startDisplay();
 
-applyConfig(loadCachedConfig(localStorage) ?? EMPTY);
-connection.start();
-log.info('display booted', { role, path: boot.path, version: boot.version ?? 'dev', viewport: [window.innerWidth, window.innerHeight] });
-
-// Outside iCUE there is no plugin to wait for: use the mock sensors right away.
-const pluginReady = role === 'browser' ? Promise.resolve(null) : waitForSensorPlugin(window, sched, 10_000);
-void pluginReady.then((plugin) => {
-  sensors = plugin ? pluginSensorSource(plugin, sched) : role === 'browser' ? mockSensorSource(sched) : null;
-  if (!sensors) { log.warn('no sensor plugin available'); return; }
-  sensors.subscribe(onSensorChange);
-  void sensors.list().then((list) => {
-    sensorInfo = new Map(list.map((s) => [s.id, s]));
-    for (const cb of sensorListeners) cb();
-    log.info('sensors ready', { count: list.length, source: plugin ? 'plugin' : 'mock' });
-    if (role !== 'preview' && connection.connected) send({ t: 'sensorCatalog', sensors: list });
+/** Preview mode: config and sensors over GET, the card's theme forced, nothing sent back. */
+function startThumb(theme: unknown): void {
+  let lastVersion = -1;
+  const poll = () => {
+    void fetch(`${boot.serverUrl}/api/state`, { cache: 'no-store' })
+      .then((r) => r.json() as Promise<{ config: DisplayConfig }>)
+      .then(({ config }) => {
+        if (config.version === lastVersion) return;
+        lastVersion = config.version;
+        applyConfig(thumbConfig(config, theme));
+      })
+      .catch(() => { /* keep showing the last config */ });
+  };
+  applyConfig(thumbConfig(EMPTY, theme));
+  poll();
+  window.setInterval(poll, THUMB_CONFIG_EVERY_MS);
+  // The control page nudges a card right after a change on it.
+  window.addEventListener('message', (e) => {
+    if (e.source === window.parent && (e.data as { t?: unknown } | null)?.t === 'refresh') { lastVersion = -1; poll(); }
   });
-});
+  const fromServer = serverSensorSource(
+    () => fetch(`${boot.serverUrl}/api/sensors`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ catalog: SensorInfo[] }>).then((b) => b.catalog),
+    sched,
+  );
+  void fromServer.list().then((list) => {
+    sensors = list.length ? fromServer : mockSensorSource(sched);   // a fresh install has no catalog yet
+    sensors.subscribe(onSensorChange);
+    void sensors.list().then((l) => { sensorInfo = new Map(l.map((s) => [s.id, s])); for (const cb of sensorListeners) cb(); });
+  });
+}
 
-window.setInterval(sendStatus, STATUS_EVERY_MS);
-window.setInterval(() => {
-  if (!sensors || role === 'preview' || !connection.connected) return;
-  const values = collectChanged([...sensorInfo.keys()], (id) => sensors!.value(id), lastSentValues);
-  if (Object.keys(values).length) send({ t: 'sensorValues', values });
-}, SENSOR_VALUES_EVERY_MS);
-window.setInterval(() => {
-  const mem = (performance as Performance & { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
-  if (mem) log.info('memory', { used: mem.usedJSHeapSize, total: mem.totalJSHeapSize });
-}, MEMORY_EVERY_MS);
+/** The LCD (or a desktop dev display): connect, report, cache. */
+function startDisplay(): void {
+  connection = new Connection({
+    url: `${boot.serverUrl.replace(/^http/, 'ws')}/ws`,
+    sched,
+    onOpen() {
+      send({
+        t: 'hello', role, displayVersion: boot.version ?? 'dev', loaderVersion: boot.loaderVersion, bootPath: boot.path,
+        viewport: [window.innerWidth, window.innerHeight], deviceId: typeof device === 'undefined' ? null : device.deviceId ?? null,
+      });
+      lastSentValues.clear();   // the server may have restarted: resend everything
+      if (sensors && role !== 'preview') void sensors.list().then((list) => send({ t: 'sensorCatalog', sensors: list }));
+    },
+    onMessage(m) {
+      if (m.t === 'config') { saveCachedConfig(localStorage, m.config); applyConfig(m.config); }
+      else runCommand(m.command);
+    },
+  });
+
+  applyConfig(loadCachedConfig(localStorage) ?? EMPTY);
+  connection.start();
+  log.info('display booted', { role, path: boot.path, version: boot.version ?? 'dev', viewport: [window.innerWidth, window.innerHeight] });
+
+  // Outside iCUE there is no plugin to wait for: use the mock sensors right away.
+  const pluginReady = role === 'browser' ? Promise.resolve(null) : waitForSensorPlugin(window, sched, 10_000);
+  void pluginReady.then((plugin) => {
+    sensors = plugin ? pluginSensorSource(plugin, sched) : role === 'browser' ? mockSensorSource(sched) : null;
+    if (!sensors) { log.warn('no sensor plugin available'); return; }
+    sensors.subscribe(onSensorChange);
+    void sensors.list().then((list) => {
+      sensorInfo = new Map(list.map((s) => [s.id, s]));
+      for (const cb of sensorListeners) cb();
+      log.info('sensors ready', { count: list.length, source: plugin ? 'plugin' : 'mock' });
+      if (role !== 'preview' && connection?.connected) send({ t: 'sensorCatalog', sensors: list });
+    });
+  });
+
+  window.setInterval(sendStatus, STATUS_EVERY_MS);
+  window.setInterval(() => {
+    if (!sensors || role === 'preview' || !connection?.connected) return;
+    const values = collectChanged([...sensorInfo.keys()], (id) => sensors!.value(id), lastSentValues);
+    if (Object.keys(values).length) send({ t: 'sensorValues', values });
+  }, SENSOR_VALUES_EVERY_MS);
+  window.setInterval(() => {
+    const mem = (performance as Performance & { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
+    if (mem) log.info('memory', { used: mem.usedJSHeapSize, total: mem.totalJSHeapSize });
+  }, MEMORY_EVERY_MS);
+}
 
 window.__rotator = { rotation, stage, connection };

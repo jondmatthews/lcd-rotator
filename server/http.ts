@@ -91,6 +91,15 @@ const DISPLAY_DEV_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><titl
 <script>window.__rotatorBoot = { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };</script>
 <script src="/display/display.js"></script></body></html>`;
 
+// The display in preview mode, for a theme card on the control page (shown scaled in an iframe). Static: the
+// theme is read from the query string by the page itself and validated by the display.
+const DISPLAY_THUMB_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LCD Rotator - theme preview</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}#app{width:1256px;height:696px}</style>
+</head><body><div id="app"></div>
+<script>window.__rotatorBoot = { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
+window.__rotatorThumb = { theme: new URLSearchParams(location.search).get('theme') };</script>
+<script src="/display/display.js"></script></body></html>`;
+
 export interface ServerOpts {
   config: AppConfig;
   store: Store;
@@ -206,6 +215,9 @@ export function createServer(opts: ServerOpts): http.Server {
       case 'GET /display/dev.html':
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return void res.end(DISPLAY_DEV_HTML);
+      case 'GET /display/thumb.html':
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return void res.end(DISPLAY_THUMB_HTML);
       case 'GET /display/manifest.json': {
         const b = bundle.current();
         if (!b) throw new HttpError(503, 'display bundle not built');
