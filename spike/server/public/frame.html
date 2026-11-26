@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<body style="margin:0;background:#1e293b;color:#e5e7eb;font:14px 'Segoe UI',sans-serif;display:grid;place-items:center;height:100vh">
+  <div id="msg">hosted page loaded - waiting for relay</div>
+  <script>
+    var parentPlugins;
+    try { parentPlugins = !!window.parent.plugins; } catch (e) { parentPlugins = "blocked: " + e.name; }
+    window.parent.postMessage({
+      type: "frame-hello",
+      origin: location.origin,
+      ownPlugins: typeof window.plugins !== "undefined",
+      parentPlugins: parentPlugins,
+      size: innerWidth + "x" + innerHeight
+    }, "*");
+    window.addEventListener("message", function (e) {
+      if (e.data && e.data.type === "sensor-relay") {
+        document.getElementById("msg").textContent = "relay ok: " + JSON.stringify(e.data.sample).slice(0, 80);
+        e.source.postMessage({ type: "frame-echo", got: e.data.sample }, "*");
+      }
+    });
+  </script>
+</body>
+</html>

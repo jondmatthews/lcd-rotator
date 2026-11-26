@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>tr('Rotator Probe')</title>
+  <link rel="icon" href="resources/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="styles/probe.css" />
+  <meta name="x-icue-property" content="serverUrl" data-label="tr('Server URL')" data-type="textfield" data-default="'http://192.168.1.50:8787'" />
+  <script id="x-icue-groups" type="application/json">
+  [
+    {
+      "title": "tr('Rotator Probe')",
+      "properties": ["serverUrl"]
+    }
+  ]
+  </script>
+</head>
+<body>
+  <div id="top">
+    <div id="title">ROTATOR PROBE <span id="status">starting</span></div>
+    <div id="dims"></div>
+  </div>
+  <div id="grid">
+    <div id="checks"></div>
+    <div id="media">
+      <div id="videos"></div>
+      <div id="frameBox"><div class="cap">iframe</div></div>
+    </div>
+  </div>
+  <div id="sensors"></div>
+  <script src="scripts/probe.js"></script>
+</body>
+</html>
