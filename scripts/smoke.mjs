@@ -74,7 +74,7 @@ try {
 
   step = '2 command';
   const { config } = await api('GET', '/api/state');
-  await api('PUT', '/api/slides', config.slides.map((s) => ({ ...s, enabled: true, durationSec: 3 })));
+  await api('PUT', '/api/slides', { version: config.version, slides: config.slides.map((s) => ({ ...s, enabled: true, durationSec: 3 })) });
   await api('POST', '/api/commands', { name: 'goto', slideId: 'clock-1' });
   await api('POST', '/api/commands', { name: 'next' });
   await waitFor('current is test-card-1', async () => (await api('GET', '/api/state')).current?.slideId === 'test-card-1');

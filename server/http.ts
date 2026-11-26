@@ -4,16 +4,25 @@ import path from 'node:path';
 import type { AppConfig } from './config.ts';
 import type { BundleSource } from './bundle.ts';
 import type { Hub } from './hub.ts';
-import { StoreError, type Store } from './store.ts';
-import { parseCommand, type Prefs, type SlideInstance } from '../shared/protocol.ts';
+import { StoreConflict, StoreError, type Store } from './store.ts';
+import type { SlideServerPart } from './slide-servers.ts';
+import { registry } from '../display/slides.generated.ts';
+import { choicesFor } from '../shared/sensor-roles.ts';
+import { parseCommand, SENSOR_ROLES, type Prefs, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 
 const MAX_BODY = 1024 * 1024;
-const DEV_CONTROL = path.join(import.meta.dirname, 'dev-control.html');
+const CONTROL_TYPES: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.map': 'application/json',
+};
 
 class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  body?: Record<string, unknown>;
+  constructor(status: number, message: string, body?: Record<string, unknown>) { super(message); this.status = status; this.body = body; }
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function cors(res: http.ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -44,12 +53,6 @@ function readJson(req: http.IncomingMessage): Promise<unknown> {
   });
 }
 
-const ROOT_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LCD Rotator</title></head>
-<body style="font:16px system-ui;margin:2rem"><h1>LCD Rotator</h1><ul>
-<li><a href="/dev">Dev control page</a></li>
-<li><a href="/widget/lcd-rotator.icuewidget">Download the iCUE widget</a></li>
-<li><a href="/api/state">State (JSON)</a></li></ul></body></html>`;
-
 // Runs the display in a desktop browser at the LCD's size, without the widget loader.
 const DISPLAY_DEV_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LCD Rotator - display (dev)</title>
 <style>html,body{margin:0;background:#222}#app{width:1256px;height:696px;margin:24px auto;box-shadow:0 0 0 1px #444}</style>
@@ -57,19 +60,62 @@ const DISPLAY_DEV_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><titl
 <script>window.__rotatorBoot = { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };</script>
 <script src="/display/display.js"></script></body></html>`;
 
-export function createServer(opts: { config: AppConfig; store: Store; hub: Hub; bundle: BundleSource }): http.Server {
-  const { config, store, hub, bundle } = opts;
+export interface ServerOpts {
+  config: AppConfig;
+  store: Store;
+  hub: Hub;
+  bundle: BundleSource;
+  slideServers: Map<string, SlideServerPart>;
+  fetchImpl?: typeof fetch;
+}
+
+export function createServer(opts: ServerOpts): http.Server {
+  const { config, store, hub, bundle, slideServers } = opts;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+
+  function sendControlFile(res: http.ServerResponse, rel: string): void {
+    const file = rel === '' ? config.controlIndexPath : path.join(config.controlDistDir, rel);
+    if (rel !== '' && (!file.startsWith(config.controlDistDir + path.sep) || rel.includes('..'))) throw new HttpError(404, 'not found');
+    let data: Buffer;
+    try { data = fs.readFileSync(file); } catch { throw new HttpError(404, 'not found'); }
+    const type = CONTROL_TYPES[path.extname(file)] ?? 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    res.end(data);
+  }
+
+  async function geocode(q: string): Promise<unknown[]> {
+    if (q.trim().length < 2) return [];
+    let body: { results?: { name: string; admin1?: string; country?: string; latitude: number; longitude: number }[] };
+    try {
+      const r = await fetchImpl(`${config.geocodeUrl}/v1/search?${new URLSearchParams({ name: q.trim(), count: '5', language: 'en', format: 'json' })}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      body = await r.json();
+    } catch (e) {
+      throw new HttpError(502, `geocoding failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return (body.results ?? []).map((x) => ({ name: x.name, admin1: x.admin1 ?? '', country: x.country ?? '', lat: x.latitude, lon: x.longitude }));
+  }
 
   async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://x');
     const key = `${req.method} ${url.pathname}`;
+
+    if (req.method === 'GET' && url.pathname.startsWith('/control/')) {
+      return sendControlFile(res, decodeURIComponent(url.pathname.slice('/control/'.length)));
+    }
+    const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
+    if (slideMatch) {
+      const part = slideServers.get(slideMatch[1]!);
+      if (!part) throw new HttpError(404, `no server part for slide type "${slideMatch[1]}"`);
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && Number(req.headers['content-length'] ?? 0) > 0;
+      const out = await part.handle({ method: req.method ?? 'GET', path: slideMatch[2] ?? '/', query: url.searchParams, body: hasBody ? await readJson(req) : undefined });
+      return sendJson(res, out.status, out.body);
+    }
+
     switch (key) {
       case 'GET /':
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        return void res.end(ROOT_HTML);
-      case 'GET /dev':
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        return void res.end(fs.readFileSync(DEV_CONTROL));
+        res.writeHead(302, { Location: '/control/' });
+        return void res.end();
       case 'GET /display/dev.html':
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return void res.end(DISPLAY_DEV_HTML);
@@ -100,10 +146,40 @@ export function createServer(opts: { config: AppConfig; store: Store; hub: Hub; 
           displayVersion: bundle.current()?.version ?? null,
         });
       case 'PUT /api/slides': {
-        const config2 = store.setSlides((await readJson(req)) as SlideInstance[]);
+        const body = await readJson(req);
+        if (!isObject(body) || typeof body.version !== 'number' || !Array.isArray(body.slides)) {
+          throw new HttpError(400, 'body must be {version, slides}');
+        }
+        let config2;
+        try {
+          config2 = store.setSlides(body.slides as SlideInstance[], body.version);
+        } catch (e) {
+          if (e instanceof StoreConflict) throw new HttpError(409, 'slides changed elsewhere', { config: store.getConfig() });
+          throw e;
+        }
         hub.broadcastConfig();
         return sendJson(res, 200, config2);
       }
+      case 'GET /api/slide-types':
+        return sendJson(res, 200, [...registry.values()].map((m) => ({ type: m.type, name: m.name, version: m.version, settings: m.settings })));
+      case 'GET /api/sensors': {
+        const st = store.getSensorState();
+        const choices = Object.fromEntries(SENSOR_ROLES.map((r) => [r, choicesFor(r, st.catalog, st.hiddenDevices)]));
+        return sendJson(res, 200, { ...st, choices });
+      }
+      case 'PUT /api/sensors/map': {
+        const body = await readJson(req);
+        if (!isObject(body)) throw new HttpError(400, 'body must be an object of role -> sensor id');
+        const config2 = store.setSensorMap(body as Partial<SensorMap>);
+        hub.broadcastConfig();
+        return sendJson(res, 200, config2);
+      }
+      case 'PUT /api/sensors/hidden-devices': {
+        store.setHiddenDevices((await readJson(req)) as string[]);
+        return sendJson(res, 200, { hiddenDevices: store.getSensorState().hiddenDevices });
+      }
+      case 'GET /api/geocode':
+        return sendJson(res, 200, await geocode(url.searchParams.get('q') ?? ''));
       case 'PATCH /api/prefs': {
         const body = await readJson(req);
         if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new HttpError(400, 'prefs must be an object');
@@ -120,8 +196,6 @@ export function createServer(opts: { config: AppConfig; store: Store; hub: Hub; 
         const since = url.searchParams.get('since');
         return sendJson(res, 200, hub.logs(since === null ? undefined : Number(since)));
       }
-      case 'GET /api/sensors':
-        return sendJson(res, 200, hub.catalog());
       default:
         throw new HttpError(404, 'not found');
     }
@@ -133,7 +207,7 @@ export function createServer(opts: { config: AppConfig; store: Store; hub: Hub; 
     route(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof StoreError ? 400 : 500;
       if (status === 500) console.error(e);
-      if (!res.headersSent) sendJson(res, status, { error: e instanceof Error ? e.message : String(e) });
+      if (!res.headersSent) sendJson(res, status, { error: e instanceof Error ? e.message : String(e), ...(e instanceof HttpError ? e.body : {}) });
       else res.end();
     });
   });

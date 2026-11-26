@@ -4,6 +4,7 @@ import { openStore } from './store.ts';
 import { createHub } from './hub.ts';
 import { watchBundle } from './bundle.ts';
 import { createServer } from './http.ts';
+import { slideServers } from './slide-servers.generated.ts';
 import { applyDefaults } from './sensor-defaults.ts';
 import { defaultHiddenDevices } from '../shared/sensor-roles.ts';
 
@@ -34,7 +35,7 @@ bundle.onChange(() => {
   console.log(`display bundle changed -> ${v}; reload sent to ${reached} client(s)`);
 });
 
-const server = createServer({ config, store, hub, bundle });
+const server = createServer({ config, store, hub, bundle, slideServers });
 server.listen(config.port, config.host, () => {
   console.log(`LCD Rotator on http://${config.host}:${config.port} (bundle ${bundle.current()?.version ?? 'not built'})`);
 });
