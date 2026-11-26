@@ -4,6 +4,7 @@ import type { Prefs } from '../../shared/protocol.ts';
 // "Instrument" layout: the time is the hero on the left, today's weather sits in a column on the right
 // behind a divider, and a 24-hour scale along the bottom marks how far through the day we are.
 // With no location the weather column is hidden and the time centres itself.
+// The Signal theme reuses the same markup: a header, brackets, an "Outside" label and a low-to-high bar appear.
 const CSS = `
 .cw { position: absolute; inset: 0; }
 .cw-body { position: absolute; left: 72px; right: 72px; top: 24px; bottom: 136px; display: flex; align-items: center; }
@@ -37,6 +38,46 @@ const CSS = `
 .cw-day-labels span { position: absolute; top: 0; transform: translateX(-50%); }
 .cw-day-labels span:first-child { transform: none; }
 .cw-day-labels span:last-child { transform: translateX(-100%); }
+.cw-head, .cw-bracket, .cw-wlabel, .cw-range { display: none; }   /* Signal only */
+.cw-wnow { display: contents; }
+
+/* ---- Signal: header line, bracket-framed time, a bordered "outside" panel, the day as a plain bar ---- */
+[data-theme="signal"] .cw-head { display: flex; justify-content: space-between; gap: 40px; position: absolute; left: 56px; right: 56px; top: 44px;
+                                 font-size: 28px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; white-space: nowrap; }
+[data-theme="signal"] .cw-head-label { color: var(--load); }
+[data-theme="signal"] .cw-place { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+[data-theme="signal"] .cw-body { left: 56px; right: 56px; top: 116px; bottom: 140px; align-items: stretch; gap: 40px; }
+[data-theme="signal"] .cw-main { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+[data-theme="signal"] .cw-bracket { display: block; position: absolute; width: 40px; height: 40px; border: 0 solid var(--load); }
+[data-theme="signal"] .cw-bracket.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
+[data-theme="signal"] .cw-bracket.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
+[data-theme="signal"] .cw-bracket.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
+[data-theme="signal"] .cw-bracket.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
+[data-theme="signal"] .cw-time { font-size: 260px; letter-spacing: 0; }
+[data-theme="signal"] .cw-clock:has(.cw-ampm:not(:empty)) .cw-time { font-size: 210px; }
+[data-theme="signal"] .cw-ampm { font-size: 56px; font-weight: 500; }
+[data-theme="signal"] .cw-date { font-size: 40px; letter-spacing: 0.08em; text-transform: uppercase; padding-left: 0; margin-top: 18px; }
+[data-theme="signal"] .cw-weather { position: relative; width: 384px; box-sizing: border-box; margin-left: 0; padding: 36px 36px;
+                                    border: 2px solid var(--rule); gap: 14px; justify-content: center; }
+[data-theme="signal"] .cw-weather::before { content: ""; position: absolute; left: -2px; top: -2px; width: 120px; height: 4px; background: var(--warm); }
+[data-theme="signal"] .cw-wlabel { display: block; font-size: 28px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--warm); }
+[data-theme="signal"] .cw-wnow { display: flex; align-items: center; gap: 18px; }
+[data-theme="signal"] .cw-icon { width: 72px; height: 72px; margin: 0; flex: none; }
+[data-theme="signal"] .cw-temp { font-size: 124px; letter-spacing: 0; }
+[data-theme="signal"] .cw-temp[data-long] { font-size: 100px; }
+[data-theme="signal"] .cw-cond { font-size: 32px; font-weight: 500; letter-spacing: 0.04em; line-height: 1.1; text-transform: uppercase; margin-top: 0;
+                                 white-space: normal; overflow-wrap: anywhere; }   /* "THUNDERSTORM WITH HAIL" wraps rather than clips */
+[data-theme="signal"] .cw-range { display: flex; gap: 5px; margin-top: 8px; }
+[data-theme="signal"] .cw-cell { width: 26px; height: 22px; background: var(--cell-off); }
+[data-theme="signal"] .cw-cell[data-on] { background: var(--warm); }
+[data-theme="signal"] .cw-hl { justify-content: space-between; font-size: 30px; font-weight: 500; letter-spacing: 0.1em; margin-top: 0; }
+[data-theme="signal"] .cw-lo { order: -1; }
+[data-theme="signal"] .cw-age { font-size: 24px; margin-top: 0; text-transform: uppercase; letter-spacing: 0.1em; }
+[data-theme="signal"] .cw-day { left: 72px; right: 72px; bottom: 52px; }
+[data-theme="signal"] .cw-day .cw-tick, [data-theme="signal"] .cw-day .cw-tick-major, [data-theme="signal"] .cw-day .cw-now,
+[data-theme="signal"] .cw-day-labels { display: none; }
+[data-theme="signal"] .cw-day .cw-base { stroke: var(--cell-off); stroke-width: 4; }
+[data-theme="signal"] .cw-day .cw-elapsed { stroke: var(--load); stroke-width: 4; }
 `;
 
 const WEATHER_EVERY_MS = 15 * 60_000;
@@ -88,6 +129,14 @@ export function iconFor(code: number | undefined): string | null {
   return null;
 }
 
+const RANGE_CELLS = 10;   // cells in Signal's low-to-high bar
+
+/** which of n cells (0-based) marks now on a bar from today's low to today's high; clamped, 0 without a spread */
+export function rangeCell(now: number, low: number, high: number, n = RANGE_CELLS): number {
+  if (!(high > low)) return 0;
+  return Math.min(n - 1, Math.max(0, Math.floor(((now - low) / (high - low)) * n)));
+}
+
 /** a whole-degree reading with a real minus sign */
 const deg = (n: number) => `${n}°`.replace('-', '\u2212');
 
@@ -120,7 +169,7 @@ export function dayPosition(d: Date, width = DAY_W): number {
 const clockWeather: SlideModule = {
   type: 'clock-weather',
   name: 'Clock & weather',
-  version: '1.1.0',
+  version: '1.2.0',
   settings: [{ key: 'location', label: 'Weather location', kind: 'location', default: null }],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
     const doc = root.ownerDocument;
@@ -133,8 +182,10 @@ const clockWeather: SlideModule = {
     let request = 0;   // only the newest request may update the row
 
     root.innerHTML = `<style>${CSS}</style><div class="cw">
+      <div class="cw-head"><span class="cw-head-label">Local time</span><span class="cw-place"></span></div>
       <div class="cw-body">
         <div class="cw-main">
+          <i class="cw-bracket tl"></i><i class="cw-bracket tr"></i><i class="cw-bracket bl"></i><i class="cw-bracket br"></i>
           <div class="cw-clock"><span class="cw-time"></span><span class="cw-ampm"></span></div>
           <div class="cw-date"></div>
         </div>
@@ -146,6 +197,8 @@ const clockWeather: SlideModule = {
     const labels = [...root.querySelectorAll('.cw-day-labels span')] as HTMLElement[];
     labels.forEach((el, i) => { el.style.left = `${(i * DAY_W) / 4}px`; });
 
+    const renderPlace = () => { $('.cw-place').textContent = locationOf(settings)?.name ?? ''; };
+    renderPlace();
     const render = () => {
       const d = new Date(ctx.now());
       const { time, ampm } = formatTime(d, prefs.clock24h);
@@ -170,10 +223,13 @@ const clockWeather: SlideModule = {
       const age = last.stale || ageMin >= 60
         ? `<div class="cw-age">updated ${ageMin >= 60 ? `${Math.round(ageMin / 60)}h` : `${ageMin}m`} ago</div>` : '';
       const temp = deg(last.tempNow);
-      row.innerHTML = `${iconSvg(iconFor(last.code))}
-        <div class="cw-temp"${temp.length > 3 ? ' data-long' : ''}>${temp}</div>
+      const lit = rangeCell(last.tempNow, last.low, last.high);
+      const cells = Array.from({ length: RANGE_CELLS }, (_, i) => `<i class="cw-cell"${i === lit ? ' data-on' : ''}></i>`).join('');
+      row.innerHTML = `<div class="cw-wlabel">Outside</div>
+        <div class="cw-wnow">${iconSvg(iconFor(last.code))}<div class="cw-temp"${temp.length > 3 ? ' data-long' : ''}>${temp}</div></div>
         <div class="cw-cond">${escapeHtml(last.label)}</div>
-        <div class="cw-hl"><span>H ${deg(last.high)}</span><span>L ${deg(last.low)}</span></div>${age}`;
+        <div class="cw-range">${cells}</div>
+        <div class="cw-hl"><span class="cw-hi">H ${deg(last.high)}</span><span class="cw-lo">L ${deg(last.low)}</span></div>${age}`;
     };
     const loadWeather = async () => {
       const mine = ++request;
@@ -207,9 +263,10 @@ const clockWeather: SlideModule = {
         const locChanged = JSON.stringify(locationOf(s)) !== JSON.stringify(locationOf(settings));
         settings = s; prefs = p;
         render();
+        renderPlace();
         if (unitsChanged || locChanged) { last = null; renderWeather(); if (timer !== undefined) void loadWeather(); }
       },
-      destroy() { win.clearInterval(timer); win.clearInterval(weatherTimer); root.innerHTML = ''; },
+      destroy() { request++; win.clearInterval(timer); win.clearInterval(weatherTimer); root.innerHTML = ''; },   // request++: drop in-flight weather
     };
   },
 };

@@ -7,7 +7,7 @@ import { registry } from '../display/slides.generated.ts';
 import type { SlideContext, SlideModule } from '../display/slide-api.ts';
 import type { Prefs } from '../shared/protocol.ts';
 import { loadCells, loadDash } from './system-stats/display.ts';
-import { dayPosition, iconFor } from './clock-weather/display.ts';
+import { dayPosition, iconFor, rangeCell } from './clock-weather/display.ts';
 
 const folders = fs.readdirSync(import.meta.dirname, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(import.meta.dirname, d.name, 'display.ts')))
@@ -404,4 +404,53 @@ test('system-stats: an unmapped load leaves every cell off', () => {
   h.slide.show();
   assert.equal(h.root.querySelectorAll('.ss-bar[data-for="cpuLoad"] .ss-cell[data-on]').length, 0);
   h.slide.destroy(); h.win.close();
+});
+
+// ---- themes: Signal look for clock-weather ----
+test('clock-weather: rangeCell places now between today\'s low and high, clamped', () => {
+  assert.equal(rangeCell(33, 33, 45), 0);
+  assert.equal(rangeCell(45, 33, 45), 9);
+  assert.equal(rangeCell(39, 33, 45), 5);
+  assert.equal(rangeCell(50, 33, 45), 9);
+  assert.equal(rangeCell(20, 33, 45), 0);
+  assert.equal(rangeCell(40, 40, 40), 0);   // no spread
+  assert.equal(rangeCell(40, 45, 33), 0);   // nonsense range
+  assert.equal(rangeCell(39, 33, 45, 4), 2);
+});
+
+test('clock-weather: Signal header names the location; the range bar lights one cell', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ tempNow: 39, high: 45, low: 33 }) });
+  slide.show();
+  await tick(); await tick();
+  const root = row().parentElement!.parentElement!;
+  assert.equal(root.querySelector('.cw-place')!.textContent, 'Ann Arbor');
+  assert.equal(root.querySelectorAll('.cw-bracket').length, 4);
+  const cells = [...row().querySelectorAll('.cw-cell')];
+  assert.equal(cells.length, 10);
+  assert.deepEqual(cells.map((c, i) => c.hasAttribute('data-on') ? i : -1).filter((i) => i >= 0), [5]);
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: the location name is escaped; no location leaves the header place empty', async () => {
+  const a = mountWeather({ location: { ...ANN_ARBOR, name: '<b>Ann</b>' }, api: async () => weatherJson() });
+  a.slide.show();
+  await tick(); await tick();
+  const place = a.row().parentElement!.parentElement!.querySelector('.cw-place')!;
+  assert.equal(place.textContent, '<b>Ann</b>');
+  assert.equal(place.querySelector('b'), null);
+  a.slide.destroy(); a.win.close();
+  const b = mountWeather({ api: async () => weatherJson() });
+  b.slide.show();
+  await tick();
+  assert.equal(b.row().parentElement!.parentElement!.querySelector('.cw-place')!.textContent, '');
+  b.slide.destroy(); b.win.close();
+});
+
+test('clock-weather: changing the location updates the header place', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson() });
+  slide.show();
+  await tick();
+  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'signal' });
+  assert.equal(row().parentElement!.parentElement!.querySelector('.cw-place')!.textContent, 'Detroit');
+  slide.destroy(); win.close();
 });
