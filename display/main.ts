@@ -13,6 +13,7 @@ import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
 import { normalizeBackgrounds, normalizePrefs } from '../shared/protocol.ts';
 import { applyTheme } from './theme.ts';
+import { createBackground, preloadImage } from './background.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
 interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
@@ -57,6 +58,7 @@ applyTheme(root, undefined);   // the default look until the first config arrive
 let connection: Connection;
 const send = (m: ClientMessage) => connection?.send(m);
 const log = createLogger(send, () => Date.now());
+const background = createBackground(root, { serverUrl: boot.serverUrl, preload: preloadImage, log });   // under every slide
 captureGlobalErrors(window, log);
 
 // --- sensors ----------------------------------------------------------------
@@ -131,6 +133,7 @@ let started = false;
 function applyConfig(raw: DisplayConfig): void {
   const config = { ...raw, prefs: normalizePrefs(raw.prefs) };   // a cached config may have the old single units
   applyTheme(root!, config.prefs.theme);
+  background.apply(normalizeBackgrounds(raw.backgrounds)[config.prefs.theme]);   // a cached config may have none
   sensorMap = { ...emptySensorMap(), ...(config.sensorMap ?? {}) };   // a config cached by Plan 1 has no sensorMap
   const enabled = config.slides.filter((s) => s.enabled);
   stage.sync(enabled, config.prefs);
