@@ -6,6 +6,7 @@ import { Window } from 'happy-dom';
 import { registry } from '../display/slides.generated.ts';
 import type { SlideContext, SlideModule } from '../display/slide-api.ts';
 import type { Prefs } from '../shared/protocol.ts';
+import { loadDash } from './system-stats/display.ts';
 import { dayPosition, iconFor } from './clock-weather/display.ts';
 
 const folders = fs.readdirSync(import.meta.dirname, { withFileTypes: true })
@@ -197,7 +198,7 @@ function mountStats(values: Partial<Record<string, { value: string; units: strin
   } as unknown as SlideContext;
   const slide = registry.get('system-stats')!.mount(root, ctx);
   const text = (role: string) => (root.querySelector(`[data-role="${role}"] .ss-value`) as HTMLElement | null)?.textContent ?? null;
-  return { win, slide, text, listeners, values, unsubscribed: () => unsubscribed };
+  return { win, root, slide, text, listeners, values, unsubscribed: () => unsubscribed };
 }
 
 const FULL = {
@@ -258,6 +259,58 @@ test('clock-weather: a late response for the previous location is ignored', asyn
   await tick(); await tick();
   assert.ok((row().textContent ?? '').includes('Detroit weather'), row().textContent ?? '');
   slide.destroy(); win.close();
+});
+
+// ---- system-stats: load gauges ----
+const fill = (root: HTMLElement, role: string) => root.querySelector(`.ss-fill[data-for="${role}"]`)!;
+const roleBox = (root: HTMLElement, role: string) => root.querySelector(`[data-role="${role}"]`)!;
+
+test('system-stats: loadDash maps 0–100 % onto the 270° arc (75 of 100 units), rounded and clamped', () => {
+  assert.equal(loadDash('0'), '0 100');
+  assert.equal(loadDash('6.06'), '4.5 100');
+  assert.equal(loadDash('50'), '37.5 100');
+  assert.equal(loadDash('100'), '75 100');
+  assert.equal(loadDash('130'), '75 100');
+  assert.equal(loadDash('-3'), '0 100');
+  assert.equal(loadDash(null), null);
+  assert.equal(loadDash(''), null);
+  assert.equal(loadDash('n/a'), null);
+});
+
+test('system-stats: each ring fill reflects its load and follows sensor changes', () => {
+  const h = mountStats({ ...FULL });
+  h.slide.show();
+  const { root } = h;
+  assert.equal(fill(root, 'cpuLoad').getAttribute('stroke-dasharray'), '4.5 100');
+  assert.equal(fill(root, 'gpuLoad').getAttribute('stroke-dasharray'), '3.75 100');
+  assert.equal(fill(root, 'cpuLoad').hasAttribute('data-empty'), false);
+  h.values.cpuLoad = { value: '100', units: '%' };
+  for (const cb of h.listeners) cb();
+  assert.equal(fill(root, 'cpuLoad').getAttribute('stroke-dasharray'), '75 100');
+  assert.equal(h.text('cpuLoad'), '100%');
+  h.slide.destroy(); h.win.close();
+});
+
+test('system-stats: an unmapped load hides its ring fill and dims the dash', () => {
+  const h = mountStats({ cpuTemp: FULL.cpuTemp, cpuLoad: FULL.cpuLoad });
+  h.slide.show();
+  const { root } = h;
+  assert.equal(fill(root, 'gpuLoad').hasAttribute('data-empty'), true);
+  assert.equal(fill(root, 'cpuLoad').hasAttribute('data-empty'), false);
+  assert.equal(roleBox(root, 'gpuLoad').hasAttribute('data-missing'), true);
+  assert.equal(roleBox(root, 'pump').hasAttribute('data-missing'), true);
+  assert.equal(roleBox(root, 'cpuTemp').hasAttribute('data-missing'), false);
+  h.slide.destroy(); h.win.close();
+});
+
+test('system-stats: a long temperature (°F) is marked so it can shrink to fit the ring', () => {
+  const h = mountStats({ ...FULL, cpuTemp: { value: '95', units: '°C' }, gpuTemp: { value: '10', units: '°C' } }, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true });
+  h.slide.show();
+  const { root } = h;
+  assert.equal(h.text('cpuTemp'), '203°');
+  assert.equal(roleBox(root, 'cpuTemp').hasAttribute('data-long'), true);
+  assert.equal(roleBox(root, 'gpuTemp').hasAttribute('data-long'), false);
+  h.slide.destroy(); h.win.close();
 });
 
 // ---- clock-weather: icon, minus sign, day scale ----
