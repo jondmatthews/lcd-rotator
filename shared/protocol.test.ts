@@ -82,3 +82,12 @@ test('normalizePrefs: theme defaults to instrument and ignores unknown themes', 
   assert.equal(normalizePrefs({ theme: 'neon' }).theme, 'instrument');
   assert.equal(normalizePrefs({ units: 'F', clock24h: true }).theme, 'instrument');   // a config saved before themes
 });
+
+test('normalizeBackgrounds: null for every theme, drops malformed entries, keeps valid ones', async () => {
+  const { normalizeBackgrounds } = await import('./protocol.ts');
+  assert.deepEqual(normalizeBackgrounds(undefined), { instrument: null, signal: null });
+  assert.deepEqual(normalizeBackgrounds({ signal: { brightness: 0.2, blur: 3 } }), { instrument: null, signal: null });
+  assert.deepEqual(normalizeBackgrounds({ signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 'x', blur: 3 } }), { instrument: null, signal: null });
+  const ok = { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.2, blur: 3 };
+  assert.deepEqual(normalizeBackgrounds({ signal: ok, neon: ok }), { instrument: null, signal: ok });
+});

@@ -11,6 +11,7 @@ const cfg: DisplayConfig = {
   slides: [{ id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} }],
   prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' },
   sensorMap: emptySensorMap(),
+  backgrounds: { instrument: null, signal: null },
 };
 const storage = () => new Window().localStorage as unknown as Storage;
 

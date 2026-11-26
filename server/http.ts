@@ -4,13 +4,16 @@ import path from 'node:path';
 import type { AppConfig } from './config.ts';
 import type { BundleSource } from './bundle.ts';
 import type { Hub } from './hub.ts';
-import { StoreConflict, StoreError, type Store } from './store.ts';
+import { StoreConflict, StoreError, StoreMissing, type Store } from './store.ts';
+import { backgroundFileName, BG_FILE_RE, ImageError, normalizeImage as realNormalizeImage, sniffImage } from './backgrounds.ts';
+import { isTheme } from '../shared/themes.ts';
 import type { SlideServerPart } from './slide-servers.ts';
 import { registry } from '../display/slides.generated.ts';
 import { choicesFor } from '../shared/sensor-roles.ts';
 import { parseCommand, SENSOR_ROLES, type Prefs, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 
 const MAX_BODY = 1024 * 1024;
+const MAX_IMAGE = 15 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CONTROL_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
@@ -25,16 +28,43 @@ class HttpError extends Error {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+// Reads are open to any origin: the widget runs from a file:// page (Origin "null") on the PC. Writes are not:
+// only the control page this server serves (same origin) and non-browser tools (no Origin) may change things,
+// so a random website can't upload images, change settings or command the LCD.
 function cors(res: http.ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
+}
+
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
+function crossSiteWrite(req: http.IncomingMessage): boolean {
+  if (READS.has(req.method ?? 'GET')) return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return false;
+  const host = req.headers.host ?? '';
+  return origin !== `http://${host}` && origin !== `https://${host}`;
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
+}
+
+function readBuffer(req: http.IncomingMessage, max: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => { if (size <= max) resolve(Buffer.concat(chunks)); });
+    req.on('error', reject);
+  });
 }
 
 function readJson(req: http.IncomingMessage): Promise<unknown> {
@@ -68,11 +98,59 @@ export interface ServerOpts {
   bundle: BundleSource;
   slideServers: Map<string, SlideServerPart>;
   fetchImpl?: typeof fetch;
+  /** background image normaliser (tests inject a fake; default: ffmpeg at config.ffmpegPath) */
+  normalizeImage?: (b: Buffer) => Promise<Buffer>;
 }
 
 export function createServer(opts: ServerOpts): http.Server {
   const { config, store, hub, bundle, slideServers } = opts;
   const fetchImpl = opts.fetchImpl ?? fetch;
+  const normalizeImage = opts.normalizeImage ?? ((b: Buffer) => realNormalizeImage(b, { ffmpegPath: config.ffmpegPath }));
+  const bgDir = path.join(config.dataDir, 'backgrounds');
+  const removeBgFile = (file: string | null) => {
+    if (file) fs.rmSync(path.join(bgDir, file), { force: true });
+  };
+
+  async function backgrounds(req: http.IncomingMessage, res: http.ServerResponse, theme: string): Promise<void> {
+    if (!isTheme(theme)) throw new HttpError(404, `no theme "${theme}"`);
+    switch (req.method) {
+      case 'PUT': {
+        const body = await readBuffer(req, MAX_IMAGE);
+        if (!sniffImage(body)) throw new HttpError(415, 'that file isn\'t a JPEG, PNG or WebP image');
+        const jpeg = await normalizeImage(body);
+        const file = backgroundFileName(theme, jpeg);
+        fs.mkdirSync(bgDir, { recursive: true });
+        fs.writeFileSync(path.join(bgDir, file), jpeg);   // the file exists before the config points at it
+        const { config: cfg, previous } = store.setBackgroundFile(theme, file);
+        if (previous !== file) removeBgFile(previous);
+        hub.broadcastConfig();
+        return sendJson(res, 200, { config: cfg });
+      }
+      case 'PATCH': {
+        const body = await readJson(req);
+        if (!isObject(body)) throw new HttpError(400, 'body must be an object');
+        const cfg = store.patchBackground(theme, body as { brightness?: number; blur?: number });
+        hub.broadcastConfig();
+        return sendJson(res, 200, { config: cfg });
+      }
+      case 'DELETE': {
+        const { config: cfg, previous } = store.clearBackground(theme);
+        removeBgFile(previous);
+        hub.broadcastConfig();
+        return sendJson(res, 200, { config: cfg });
+      }
+      default:
+        throw new HttpError(405, 'method not allowed');
+    }
+  }
+
+  function sendBackgroundFile(res: http.ServerResponse, name: string): void {
+    if (!BG_FILE_RE.test(name)) throw new HttpError(404, 'not found');
+    let data: Buffer;
+    try { data = fs.readFileSync(path.join(bgDir, name)); } catch { throw new HttpError(404, 'not found'); }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Length': data.length });
+    res.end(data);
+  }
 
   function sendControlFile(res: http.ServerResponse, rel: string): void {
     const file = rel === '' ? config.controlIndexPath : path.join(config.controlDistDir, rel);
@@ -104,6 +182,13 @@ export function createServer(opts: ServerOpts): http.Server {
 
     if (req.method === 'GET' && url.pathname.startsWith('/control/')) {
       return sendControlFile(res, decodeURIComponent(url.pathname.slice('/control/'.length)));
+    }
+    const bgMatch = /^\/api\/backgrounds\/([^/]+)$/.exec(url.pathname);
+    if (bgMatch) return backgrounds(req, res, bgMatch[1]!);
+    if (req.method === 'GET' && url.pathname.startsWith('/media/backgrounds/')) {
+      let name: string;
+      try { name = decodeURIComponent(url.pathname.slice('/media/backgrounds/'.length)); } catch { throw new HttpError(404, 'not found'); }
+      return sendBackgroundFile(res, name);
     }
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
     if (slideMatch) {
@@ -208,8 +293,9 @@ export function createServer(opts: ServerOpts): http.Server {
   const server = http.createServer((req, res) => {
     cors(res);
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    if (crossSiteWrite(req)) { sendJson(res, 403, { error: 'changes are only accepted from this server\'s own control page' }); req.resume(); return; }
     route(req, res).catch((e: unknown) => {
-      const status = e instanceof HttpError ? e.status : e instanceof StoreError ? 400 : 500;
+      const status = e instanceof HttpError ? e.status : e instanceof StoreMissing ? 404 : e instanceof StoreError ? 400 : e instanceof ImageError ? 422 : 500;
       if (status === 500) console.error(e);
       if (!res.headersSent) sendJson(res, status, { error: e instanceof Error ? e.message : String(e), ...(e instanceof HttpError ? e.body : {}) });
       else res.end();

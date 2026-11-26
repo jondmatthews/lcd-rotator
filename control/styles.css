@@ -380,3 +380,25 @@ details.disclosure > summary:hover { background: var(--surface-2); }
 @keyframes modal-fade { from { opacity: 0; } }
 @keyframes modal-rise { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
 @media (prefers-reduced-motion: reduce) { .modal-backdrop, .modal { animation: none; } }
+
+/* ---- Settings: backgrounds ---- */
+.card-note { margin: 0; padding: 0 var(--s4) var(--s3); font-size: var(--t-sm); color: var(--text-3); }
+.bg-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); grid-template-areas: "thumb head" "sliders sliders";
+          column-gap: var(--s3); row-gap: var(--s2); align-items: start; padding: var(--s3) var(--s4); }
+.bg-thumb { grid-area: thumb; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--r-sm); overflow: hidden; background: #000;
+            border: 1px solid var(--line-2); display: grid; place-items: center; font-size: var(--t-xs); }
+.bg-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bg-body { display: contents; }   /* phones: sliders get the full row width under the thumbnail */
+.bg-head { grid-area: head; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; min-height: 36px; }
+.bg-actions { display: flex; gap: 6px; }
+.bg-actions label.btn { cursor: pointer; }
+.bg-actions label.btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bg-sliders { grid-area: sliders; display: grid; gap: 4px; }
+.bg-slider { display: grid; grid-template-columns: 84px minmax(0, 1fr) 52px; align-items: center; gap: var(--s2); min-height: 44px; }
+.bg-slider label { font-size: var(--t-sm); color: var(--text-2); }
+.bg-slider output { font-size: var(--t-sm); text-align: right; color: var(--text-2); }
+.bg-slider input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: var(--accent); }
+@media (min-width: 760px) {
+  .bg-row, .card-note { padding-left: var(--s5); padding-right: var(--s5); }
+  .bg-row { grid-template-columns: 160px minmax(0, 1fr); grid-template-areas: "thumb head" "thumb sliders"; }
+}

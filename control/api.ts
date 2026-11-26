@@ -1,6 +1,7 @@
 // Typed wrappers for the server's REST API, used by the control page.
 import type { SettingField } from '../display/slide-api.ts';
 import type { RoleChoices } from '../shared/sensor-roles.ts';
+import type { Theme } from '../shared/themes.ts';
 import type {
   Command, DisplayConfig, Prefs, Role, SensorInfo, SensorMap, SensorRole, SlideInstance,
 } from '../shared/protocol.ts';
@@ -21,12 +22,13 @@ export class ApiError extends Error {
 
 export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base = '') {
   async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const raw = body instanceof Blob;   // an upload goes as-is, with its own type
     let r: Response;
     try {
       r = await fetchImpl(base + path, {
         method,
-        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: body === undefined ? undefined : { 'Content-Type': raw ? (body.type || 'application/octet-stream') : 'application/json' },
+        body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       });
     } catch (e) {
       throw new ApiError(0, `can't reach the server (${e instanceof Error ? e.message : String(e)})`);
@@ -50,6 +52,9 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
     patchPrefs: (p: Partial<Prefs>) => call<DisplayConfig>('PATCH', '/api/prefs', p),
     geocode: (q: string) => call<Place[]>('GET', `/api/geocode?q=${encodeURIComponent(q)}`),
     getLogs: (since: number) => call<LogEntry[]>('GET', `/api/logs?since=${since}`),
+    putBackground: (theme: Theme, file: Blob) => call<{ config: DisplayConfig }>('PUT', `/api/backgrounds/${theme}`, file),
+    patchBackground: (theme: Theme, p: { brightness?: number; blur?: number }) => call<{ config: DisplayConfig }>('PATCH', `/api/backgrounds/${theme}`, p),
+    deleteBackground: (theme: Theme) => call<{ config: DisplayConfig }>('DELETE', `/api/backgrounds/${theme}`),
   };
 }
 
