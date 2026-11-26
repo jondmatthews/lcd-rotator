@@ -1,0 +1,168 @@
+// Display entry point. Runs inside the widget page (or /display/dev.html) and wires
+// the connection, rotation, stage and sensors together.
+import css from './main.css';
+import { Rotation, type Scheduler } from './rotation.ts';
+import { Connection } from './connection.ts';
+import { loadCachedConfig, saveCachedConfig } from './config-cache.ts';
+import { captureGlobalErrors, createLogger } from './log.ts';
+import { mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
+import { Stage } from './stage.ts';
+import { registry } from './slides.generated.ts';
+import type { SlideContext } from './slide-api.ts';
+import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SlideInstance } from '../shared/protocol.ts';
+
+interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
+declare global {
+  interface Window {
+    __rotatorBooted?: boolean;
+    __rotatorBoot?: BootInfo;
+    __rotator?: unknown;
+  }
+  // Injected by iCUE in the widget page.
+  // eslint-disable-next-line no-var
+  var iCUE: { isPreview?: boolean; fpsLimit?: number } | undefined;
+  // eslint-disable-next-line no-var
+  var device: { deviceId?: string } | undefined;
+}
+
+window.__rotatorBooted = true;   // the loader checks this right after running us
+
+const STATUS_EVERY_MS = 10_000;
+const MEMORY_EVERY_MS = 60_000;
+const SENSOR_NOTIFY_MS = 1000;
+const EMPTY: DisplayConfig = { version: 0, slides: [], prefs: { units: 'C', clock24h: false } };
+
+const boot: BootInfo = window.__rotatorBoot ?? { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
+const role: Role = typeof iCUE === 'undefined' ? 'browser' : iCUE.isPreview === true ? 'preview' : 'device';
+const sched: Scheduler = {
+  now: () => Date.now(),
+  setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimeout: (h) => window.clearTimeout(h as number),
+};
+
+const style = document.createElement('style');
+style.textContent = css;
+document.head.appendChild(style);
+let root = document.getElementById('app');
+if (!root) { root = document.createElement('div'); root.id = 'app'; document.body.appendChild(root); }
+
+// --- connection + logging ---------------------------------------------------
+let connection: Connection;
+const send = (m: ClientMessage) => connection?.send(m);
+const log = createLogger(send, () => Date.now());
+captureGlobalErrors(window, log);
+
+// --- sensors ----------------------------------------------------------------
+let sensors: SensorSource | null = null;
+const sensorListeners = new Set<() => void>();
+let sensorNotifyTimer: number | undefined;
+function onSensorChange(): void {
+  if (sensorNotifyTimer !== undefined) return;   // at most one notification per second
+  sensorNotifyTimer = window.setTimeout(() => {
+    sensorNotifyTimer = undefined;
+    for (const cb of sensorListeners) cb();
+  }, SENSOR_NOTIFY_MS);
+}
+
+// --- stage + rotation --------------------------------------------------------
+let reportedFps: number | null = null;
+function setFps(n: number): void {
+  if (typeof iCUE === 'undefined') return;
+  try {
+    iCUE.fpsLimit = n;
+    reportedFps = typeof iCUE.fpsLimit === 'number' ? iCUE.fpsLimit : null;
+  } catch (err) {
+    log.warn('could not set iCUE.fpsLimit', err);
+  }
+}
+
+let rotation: Rotation;
+function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideContext {
+  return {
+    settings: inst.settings,
+    prefs,
+    sensors: {
+      value: (id) => sensors?.value(id) ?? null,
+      onChange: (cb) => { sensorListeners.add(cb); return () => { sensorListeners.delete(cb); }; },
+    },
+    api: (path, init) => fetch(`${boot.serverUrl}/api/slides/${inst.type}${path}`, init),
+    done: () => rotation.done(inst.id),
+    log,
+    now: () => Date.now(),
+  };
+}
+const stage = new Stage({ root, registry, makeContext, setFps, log });
+
+function sendStatus(): void {
+  send({ t: 'status', slideId: rotation.current, paused: rotation.paused, fpsLimit: reportedFps });
+}
+
+let skipTimer: number | undefined;
+rotation = new Rotation(sched, (id) => {
+  window.clearTimeout(skipTimer);
+  if (!stage.show(id)) {
+    log.warn('skipping slide that could not be shown', { id });
+    skipTimer = window.setTimeout(() => rotation.next(), 1000);   // never a tight loop, even if every slide fails
+  }
+  sendStatus();
+});
+
+let started = false;
+function applyConfig(config: DisplayConfig): void {
+  const enabled = config.slides.filter((s) => s.enabled);
+  stage.sync(enabled, config.prefs);
+  rotation.setSlides(enabled.map((s) => ({ id: s.id, durationMs: s.durationSec * 1000, selfTimed: stage.selfTimed(s.id) })));
+  if (!started) { started = true; rotation.start(); }
+  sendStatus();
+}
+
+function runCommand(c: Command): void {
+  switch (c.name) {
+    case 'pause': rotation.pause(); break;
+    case 'resume': rotation.resume(); break;
+    case 'next': rotation.next(); break;
+    case 'prev': rotation.prev(); break;
+    case 'goto': rotation.goto(c.slideId); break;
+    case 'interrupt': rotation.interrupt(c.slideId, c.holdSec * 1000); break;
+    case 'reload': log.info('reload requested'); location.reload(); return;
+  }
+  sendStatus();
+}
+
+// --- wire up -----------------------------------------------------------------
+connection = new Connection({
+  url: `${boot.serverUrl.replace(/^http/, 'ws')}/ws`,
+  sched,
+  onOpen() {
+    send({
+      t: 'hello', role, displayVersion: boot.version ?? 'dev', loaderVersion: boot.loaderVersion, bootPath: boot.path,
+      viewport: [window.innerWidth, window.innerHeight], deviceId: typeof device === 'undefined' ? null : device.deviceId ?? null,
+    });
+    if (sensors && role !== 'preview') void sensors.list().then((list) => send({ t: 'sensorCatalog', sensors: list }));
+  },
+  onMessage(m) {
+    if (m.t === 'config') { saveCachedConfig(localStorage, m.config); applyConfig(m.config); }
+    else runCommand(m.command);
+  },
+});
+
+applyConfig(loadCachedConfig(localStorage) ?? EMPTY);
+connection.start();
+log.info('display booted', { role, path: boot.path, version: boot.version ?? 'dev', viewport: [window.innerWidth, window.innerHeight] });
+
+// Outside iCUE there is no plugin to wait for: use the mock sensors right away.
+const pluginReady = role === 'browser' ? Promise.resolve(null) : waitForSensorPlugin(window, sched, 10_000);
+void pluginReady.then((plugin) => {
+  sensors = plugin ? pluginSensorSource(plugin, sched) : role === 'browser' ? mockSensorSource(sched) : null;
+  if (!sensors) { log.warn('no sensor plugin available'); return; }
+  sensors.subscribe(onSensorChange);
+  if (role !== 'preview' && connection.connected) void sensors.list().then((list) => send({ t: 'sensorCatalog', sensors: list }));
+});
+
+window.setInterval(sendStatus, STATUS_EVERY_MS);
+window.setInterval(() => {
+  const mem = (performance as Performance & { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
+  if (mem) log.info('memory', { used: mem.usedJSHeapSize, total: mem.totalJSHeapSize });
+}, MEMORY_EVERY_MS);
+
+window.__rotator = { rotation, stage, connection };

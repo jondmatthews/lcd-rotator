@@ -137,6 +137,17 @@ test('widget download is 404 when missing and an attachment when present', async
   assert.match(r.headers.get('content-disposition') ?? '', /attachment/);
 });
 
+test('display dev page loads the bundle at 1256x696', async () => {
+  const { base } = await setup();
+  const r = await fetch(base + '/display/dev.html');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') ?? '', /text\/html/);
+  const html = await r.text();
+  assert.match(html, /\/display\/display\.js/);
+  assert.match(html, /1256px/);
+  assert.match(html, /__rotatorBoot/);
+});
+
 test('root and dev pages are HTML', async () => {
   const { base } = await setup();
   for (const p of ['/', '/dev']) {

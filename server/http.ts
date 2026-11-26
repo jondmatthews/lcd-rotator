@@ -50,6 +50,13 @@ const ROOT_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LCD R
 <li><a href="/widget/lcd-rotator.icuewidget">Download the iCUE widget</a></li>
 <li><a href="/api/state">State (JSON)</a></li></ul></body></html>`;
 
+// Runs the display in a desktop browser at the LCD's size, without the widget loader.
+const DISPLAY_DEV_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LCD Rotator - display (dev)</title>
+<style>html,body{margin:0;background:#222}#app{width:1256px;height:696px;margin:24px auto;box-shadow:0 0 0 1px #444}</style>
+</head><body><div id="app"></div>
+<script>window.__rotatorBoot = { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };</script>
+<script src="/display/display.js"></script></body></html>`;
+
 export function createServer(opts: { config: AppConfig; store: Store; hub: Hub; bundle: BundleSource }): http.Server {
   const { config, store, hub, bundle } = opts;
 
@@ -63,6 +70,9 @@ export function createServer(opts: { config: AppConfig; store: Store; hub: Hub; 
       case 'GET /dev':
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         return void res.end(fs.readFileSync(DEV_CONTROL));
+      case 'GET /display/dev.html':
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return void res.end(DISPLAY_DEV_HTML);
       case 'GET /display/manifest.json': {
         const b = bundle.current();
         if (!b) throw new HttpError(503, 'display bundle not built');
