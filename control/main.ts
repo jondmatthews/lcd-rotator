@@ -1,4 +1,4 @@
-// Control page entry: hash routes #/now, #/slides, #/sensors, #/settings.
+// Control page entry: hash routes #/now, #/slides, #/themes, #/sensors, #/settings.
 import { html } from 'htm/preact';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -6,11 +6,13 @@ import { Now } from './pages/Now.ts';
 import { Settings } from './pages/Settings.ts';
 import { Slides } from './pages/Slides.ts';
 import { Sensors } from './pages/Sensors.ts';
+import { Themes } from './pages/Themes.ts';
 import { Mark } from './icons.ts';
 
 const PAGES: Record<string, { label: string; view: (props: {}) => unknown }> = {
   now: { label: 'Now', view: Now },
   slides: { label: 'Slides', view: Slides },
+  themes: { label: 'Themes', view: Themes },
   sensors: { label: 'Sensors', view: Sensors },
   settings: { label: 'Settings', view: Settings },
 };

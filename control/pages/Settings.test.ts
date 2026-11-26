@@ -4,7 +4,6 @@ import { Window } from 'happy-dom';
 import { html } from 'htm/preact';
 import { render } from 'preact';
 import { Settings } from './Settings.ts';
-import { THEMES } from '../../shared/themes.ts';
 import type { Api, State } from '../api.ts';
 import type { Backgrounds, Prefs } from '../../shared/protocol.ts';
 
@@ -36,74 +35,23 @@ async function mount(prefs: Prefs, backgrounds: Backgrounds = { instrument: null
   } as unknown as Api;
   roots.push(root);
   render(html`<${Settings} apiImpl=${fake} pollMs=${60_000} />`, root as any);
-  for (let i = 0; i < 100 && !root.querySelector('[aria-label="Theme"] button[aria-pressed="true"]'); i++) await tick(10);
-  const themeButtons = () => [...root.querySelectorAll('[aria-label="Theme"] button')] as unknown as HTMLButtonElement[];
-  return { root, calls, themeButtons, win };
+  for (let i = 0; i < 100 && !root.querySelector('[aria-label="Clock format"] button[aria-pressed="true"]'); i++) await tick(10);
+  return { root, calls, win };
 }
 
-test('Settings: a Theme row offers every theme and marks the current one', async () => {
-  const { themeButtons } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
-  assert.deepEqual(themeButtons().map((b) => b.textContent), THEMES.map((t) => t.name));
-  assert.deepEqual(themeButtons().map((b) => b.getAttribute('aria-pressed')), ['true', 'false']);
+test('Settings: units and clock only; themes and backgrounds live on the Themes page', async () => {
+  const { root } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' },
+    { instrument: null, signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.15, blur: 6 } });
+  for (const g of ['Sensor temperature units', 'Weather temperature units', 'Clock format']) assert.ok(root.querySelector(`[aria-label="${g}"]`), g);
+  assert.equal(root.querySelector('[aria-label="Theme"]'), null);
+  assert.equal(root.querySelector('[aria-label="Backgrounds"]'), null);
+  assert.equal(root.querySelector('[data-bg-theme]'), null);
 });
 
-test('Settings: choosing Signal saves theme "signal"', async () => {
-  const { themeButtons, calls } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
-  themeButtons().find((b) => b.textContent === 'Signal')!.click();
+test('Settings: changing the clock format saves it', async () => {
+  const { root, calls } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
+  const b = [...root.querySelectorAll('[aria-label="Clock format"] button')].find((x) => x.textContent === '12-hour') as unknown as HTMLButtonElement;
+  b.click();
   for (let i = 0; i < 50 && calls.length === 0; i++) await tick(10);
-  assert.deepEqual(calls, [{ theme: 'signal' }]);
-});
-
-const SIGNAL_BG = { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.15, blur: 6 };
-const PREFS: Prefs = { sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'signal' };
-const bgRow = (root: { querySelector(s: string): unknown }, theme: string) => root.querySelector(`[data-bg-theme="${theme}"]`) as unknown as HTMLElement;
-
-test('Settings: a Backgrounds row per theme; an image shows a thumbnail and both sliders', async () => {
-  const { root } = await mount(PREFS, { instrument: null, signal: SIGNAL_BG });
-  assert.ok(bgRow(root, 'instrument') && bgRow(root, 'signal'));
-  const img = bgRow(root, 'signal').querySelector('img') as unknown as HTMLImageElement;
-  assert.ok(img.getAttribute('src')!.endsWith('/media/backgrounds/signal-aaaaaaaaaaaa.jpg'));
-  const range = (name: string) => bgRow(root, 'signal').querySelector(`input[type=range][name="${name}"]`) as unknown as HTMLInputElement;
-  assert.deepEqual([range('brightness').min, range('brightness').max, range('brightness').value], ['5', '40', '15']);
-  assert.deepEqual([range('blur').min, range('blur').max, range('blur').value], ['0', '24', '6']);
-  for (const r of [range('brightness'), range('blur')]) assert.ok(root.querySelector(`label[for="${r.id}"]`), 'each slider has a label');
-  assert.ok(bgRow(root, 'instrument').querySelector('input[type=file]'));
-  assert.equal(bgRow(root, 'instrument').querySelector('input[type=range]'), null);
-});
-
-test('Settings: releasing a slider saves it', async () => {
-  const { root, calls, win } = await mount(PREFS, { instrument: null, signal: SIGNAL_BG });
-  const r = bgRow(root, 'signal').querySelector('input[name="brightness"]') as unknown as HTMLInputElement;
-  r.value = '25';
-  r.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
-  assert.equal(calls.length, 0, 'dragging alone saves nothing');
-  r.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
-  for (let i = 0; i < 50 && calls.length === 0; i++) await tick(10);
-  assert.deepEqual(calls, [['patch', 'signal', { brightness: 0.25 }]]);
-});
-
-test('Settings: choosing a file uploads it to that theme', async () => {
-  const { root, calls, win } = await mount(PREFS);
-  const input = bgRow(root, 'instrument').querySelector('input[type=file]') as unknown as HTMLInputElement;
-  const file = new win.File(['x'], 'photo.png', { type: 'image/png' });
-  Object.defineProperty(input, 'files', { value: [file] });
-  input.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
-  for (let i = 0; i < 50 && calls.length === 0; i++) await tick(10);
-  assert.equal((calls[0] as unknown[])[0], 'put');
-  assert.equal((calls[0] as unknown[])[1], 'instrument');
-  assert.equal((calls[0] as unknown[])[2], file);
-});
-
-test('Settings: Remove asks in a styled dialog; Cancel keeps it, Confirm deletes', async () => {
-  const { root, calls } = await mount(PREFS, { instrument: null, signal: SIGNAL_BG });
-  const remove = () => [...bgRow(root, 'signal').querySelectorAll('button')].find((b) => b.textContent === 'Remove') as unknown as HTMLButtonElement;
-  remove().click(); await tick();
-  assert.ok(root.querySelector('[role="dialog"]'));
-  (root.querySelector('[data-cancel]') as unknown as HTMLButtonElement).click(); await tick();
-  assert.equal(root.querySelector('[role="dialog"]'), null);
-  assert.equal(calls.length, 0);
-  remove().click(); await tick();
-  (root.querySelector('[data-confirm]') as unknown as HTMLButtonElement).click();
-  for (let i = 0; i < 50 && calls.length === 0; i++) await tick(10);
-  assert.deepEqual(calls, [['delete', 'signal']]);
+  assert.deepEqual(calls, [{ clock24h: false }]);
 });
