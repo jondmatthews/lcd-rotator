@@ -69,7 +69,9 @@ export function createBackground(root: HTMLElement, opts: { serverUrl: string; p
         pending = null;
       }, (e: unknown) => {
         if (mine !== request) return;
-        pending = null;
+        // Go black rather than leave the previous image up: after a theme switch that would be the wrong theme's.
+        pending = null; shown = null;
+        for (const l of layers) l.removeAttribute('data-on');
         opts.log.warn('background image failed to load', { url, error: e instanceof Error ? e.message : String(e) });
       });
     },

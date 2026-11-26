@@ -401,3 +401,27 @@ test('a background upload is broadcast to connected displays', async () => {
     await new Promise((res) => setTimeout(res, 10));
   }
 });
+
+// ---- cross-site writes ----
+test('changes from another website are refused; same-site and non-browser clients are fine', async () => {
+  const { base, store } = await setup(undefined, { normalizeImage: fakeNormalize });
+  const evil = { Origin: 'http://evil.example' };
+  const put = await fetch(`${base}/api/backgrounds/signal`, { method: 'PUT', headers: { ...evil, 'Content-Type': 'image/png' }, body: new Uint8Array(PNG('x')) });
+  assert.equal(put.status, 403);
+  assert.equal(store.getConfig().backgrounds.signal, null);
+  assert.equal((await fetch(base + '/api/prefs', { method: 'PATCH', headers: { ...evil, 'Content-Type': 'application/json' }, body: '{"theme":"signal"}' })).status, 403);
+  assert.equal((await fetch(base + '/api/commands', { method: 'POST', headers: { ...evil, 'Content-Type': 'text/plain' }, body: '{"name":"pause"}' })).status, 403);
+  assert.equal(store.getConfig().prefs.theme, 'instrument');
+  // the control page itself (same origin), and tools without an Origin
+  const own = await fetch(base + '/api/prefs', { method: 'PATCH', headers: { Origin: base, 'Content-Type': 'application/json' }, body: '{"theme":"signal"}' });
+  assert.equal(own.status, 200);
+  assert.equal((await fetch(base + '/api/prefs', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"theme":"instrument"}' })).status, 200);
+  // reads stay open (the widget runs from a file:// page, Origin "null")
+  assert.equal((await fetch(base + '/api/state', { headers: { Origin: 'null' } })).status, 200);
+});
+
+test('preflight only offers GET to other origins', async () => {
+  const { base } = await setup();
+  const r = await fetch(base + '/api/backgrounds/signal', { method: 'OPTIONS', headers: { Origin: 'http://evil.example', 'Access-Control-Request-Method': 'PUT' } });
+  assert.doesNotMatch(r.headers.get('access-control-allow-methods') ?? '', /PUT|PATCH|DELETE|POST/);
+});

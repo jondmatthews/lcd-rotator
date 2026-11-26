@@ -74,15 +74,6 @@ test('apply: a different image cross-fades to the other layer; null turns both o
   win.close();
 });
 
-test('apply: an image that fails to load is logged and the current one stays', async () => {
-  const { bg, loads, on, warns, win } = setup();
-  bg.apply(bgA); loads[0]!.resolve(); await flush();
-  const first = on()[0];
-  bg.apply(bgB); loads[1]!.reject(); await flush();
-  assert.equal(warns.length, 1);
-  assert.deepEqual(on(), [first]);
-  win.close();
-});
 
 test('apply: a slow load overtaken by a later apply never shows', async () => {
   const { bg, loads, on, win } = setup();
@@ -90,5 +81,16 @@ test('apply: a slow load overtaken by a later apply never shows', async () => {
   bg.apply(null);
   loads[0]!.resolve(); await flush();
   assert.equal(on().length, 0);
+  win.close();
+});
+
+test('apply: a different image that fails to load turns the background off (never leaves the old one up)', async () => {
+  const { bg, loads, on, warns, win } = setup();
+  bg.apply(bgA); loads[0]!.resolve(); await flush();          // e.g. Instrument's image
+  bg.apply(bgB); loads[1]!.reject(); await flush();           // switch to Signal, whose file is missing
+  assert.equal(warns.length, 1);
+  assert.equal(on().length, 0);
+  bg.apply(bgA); await flush();                               // back again: it loads afresh
+  assert.equal(loads.length, 3);
   win.close();
 });

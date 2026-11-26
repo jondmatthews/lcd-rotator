@@ -11,7 +11,10 @@ export type ImageKind = 'jpeg' | 'png' | 'webp';
 export class ImageError extends Error {}
 
 export const BG_FILE_RE = /^[a-z]+-[0-9a-f]{12}\.jpg$/;
-const VF = 'scale=1256:696:force_original_aspect_ratio=increase,crop=1256:696';
+// Crop to the panel's shape first, then scale: scaling first lets a tiny 16000x10 image balloon to
+// gigabytes in memory before the crop.
+const VF = "crop='min(iw,ih*1256/696)':'min(ih,iw*696/1256)',scale=1256:696";
+const DEMUXER: Record<ImageKind, string> = { jpeg: 'jpeg_pipe', png: 'png_pipe', webp: 'webp_pipe' };
 const DEFAULT_TIMEOUT_MS = 20_000;
 
 /** The image type from its first bytes (never trust the name or Content-Type), or null. */
@@ -27,14 +30,28 @@ export function backgroundFileName(theme: Theme, jpeg: Buffer): string {
   return `${theme}-${crypto.createHash('sha256').update(jpeg).digest('hex').slice(0, 12)}.jpg`;
 }
 
-/** Cover-crop and scale to 1256x696 and encode as JPEG. Rejects with ImageError; always removes its temp dir. */
-export async function normalizeImage(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number } = {}): Promise<Buffer> {
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Cover-crop and scale to 1256x696 and encode as JPEG. Rejects with ImageError; always removes its temp dir.
+ * One ffmpeg at a time, so a burst of uploads can't pile up processes.
+ */
+export function normalizeImage(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number } = {}): Promise<Buffer> {
+  const run = queue.then(() => normalizeOne(input, opts));
+  queue = run.catch(() => {});
+  return run;
+}
+
+async function normalizeOne(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number }): Promise<Buffer> {
+  const kind = sniffImage(input);
+  if (!kind) throw new ImageError("that file isn't a JPEG, PNG or WebP image");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-bg-'));
   try {
     const inFile = path.join(dir, 'in');
     const outFile = path.join(dir, 'out.jpg');
     fs.writeFileSync(inFile, input);
-    const args = ['-loglevel', 'error', '-y', '-i', inFile, '-vf', VF, '-frames:v', '1', '-q:v', '3', outFile];
+    // Name the demuxer we sniffed (ffmpeg doesn't probe for one) and allow only the local file.
+    const args = ['-loglevel', 'error', '-y', '-protocol_whitelist', 'file', '-f', DEMUXER[kind], '-i', inFile, '-vf', VF, '-frames:v', '1', '-q:v', '3', outFile];
     await new Promise<void>((resolve, reject) => {
       const child = spawn(opts.ffmpegPath ?? 'ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
       let stderr = '';

@@ -28,11 +28,23 @@ class HttpError extends Error {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+// Reads are open to any origin: the widget runs from a file:// page (Origin "null") on the PC. Writes are not:
+// only the control page this server serves (same origin) and non-browser tools (no Origin) may change things,
+// so a random website can't upload images, change settings or command the LCD.
 function cors(res: http.ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
+}
+
+const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
+function crossSiteWrite(req: http.IncomingMessage): boolean {
+  if (READS.has(req.method ?? 'GET')) return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return false;
+  const host = req.headers.host ?? '';
+  return origin !== `http://${host}` && origin !== `https://${host}`;
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
@@ -281,6 +293,7 @@ export function createServer(opts: ServerOpts): http.Server {
   const server = http.createServer((req, res) => {
     cors(res);
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    if (crossSiteWrite(req)) { sendJson(res, 403, { error: 'changes are only accepted from this server\'s own control page' }); req.resume(); return; }
     route(req, res).catch((e: unknown) => {
       const status = e instanceof HttpError ? e.status : e instanceof StoreMissing ? 404 : e instanceof StoreError ? 400 : e instanceof ImageError ? 422 : 500;
       if (status === 500) console.error(e);
