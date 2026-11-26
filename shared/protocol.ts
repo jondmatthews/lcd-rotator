@@ -13,7 +13,7 @@ export interface SlideInstance {
 export type SensorRole = 'cpuTemp' | 'cpuLoad' | 'gpuTemp' | 'gpuLoad' | 'coolant' | 'pump';
 export const SENSOR_ROLES: SensorRole[] = ['cpuTemp', 'cpuLoad', 'gpuTemp', 'gpuLoad', 'coolant', 'pump'];
 export type SensorMap = Record<SensorRole, string | null>;
-export interface DisplayConfig { version: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap }
+export interface DisplayConfig { version: number; slidesVersion: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap }
 export interface SensorInfo {
   id: string; device: string; name: string; type: string; kind: string; units: string; value: string;
 }
@@ -27,6 +27,7 @@ export type ClientMessage =
   | { t: 'hello'; role: Role; displayVersion: string; loaderVersion: string; bootPath: BootPath; viewport: [number, number]; deviceId: string | null }
   | { t: 'status'; slideId: string | null; paused: boolean; fpsLimit: number | null }
   | { t: 'sensorCatalog'; sensors: SensorInfo[] }
+  | { t: 'sensorValues'; values: Record<string, string> }
   | { t: 'log'; level: LogLevel; msg: string; data?: unknown; at: number };
 export type ServerMessage = { t: 'config'; config: DisplayConfig } | { t: 'command'; command: Command };
 
@@ -70,6 +71,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     case 'sensorCatalog':
       if (!Array.isArray(v.sensors) || !v.sensors.every(isSensorInfo)) return null;
       return { t: 'sensorCatalog', sensors: v.sensors };
+    case 'sensorValues':
+      if (!isObj(v.values) || !Object.values(v.values).every(isStr)) return null;
+      return { t: 'sensorValues', values: v.values as Record<string, string> };
     case 'log': {
       if (!isStr(v.level) || !LEVELS.includes(v.level) || !isStr(v.msg) || !isNum(v.at)) return null;
       const m: ClientMessage = { t: 'log', level: v.level as LogLevel, msg: v.msg, at: v.at };

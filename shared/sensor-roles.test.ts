@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { choicesFor, defaultHiddenDevices, emptySensorMap, gpuDevice, isUsable, recommend, ROLE_LABELS } from './sensor-roles.ts';
+import { choicesFor, defaultHiddenDevices, effectiveMap, emptySensorMap, gpuDevice, isUsable, recommend, ROLE_LABELS } from './sensor-roles.ts';
 import { SENSOR_ROLES, type SensorInfo } from './protocol.ts';
 
 const catalog: SensorInfo[] = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/device-catalog.json'), 'utf8'));
@@ -69,4 +69,26 @@ test('load roles do not offer unrelated load counters as alternatives', () => {
   assert.deepEqual(cpu.alternatives.map((s) => s.name), []);
   // the counters are still reachable under "others"
   assert.ok(gpu.others.some((s) => s.name === 'Memory Load' && s.device === RTX));
+});
+
+test('effectiveMap: no choices means the recommendation', () => {
+  assert.deepEqual(effectiveMap(emptySensorMap(), catalog), recommend(catalog));
+});
+
+test('effectiveMap: a choice that iCUE reports wins', () => {
+  const t3 = catalog.find((s) => s.device === RTX && s.name === 'Temp #3')!.id;
+  assert.equal(effectiveMap({ ...emptySensorMap(), gpuTemp: t3 }, catalog).gpuTemp, t3);
+});
+
+test('effectiveMap: a missing choice falls back to the recommendation but is used again when it returns', () => {
+  const t3 = catalog.find((s) => s.device === RTX && s.name === 'Temp #3')!.id;
+  const chosen = { ...emptySensorMap(), gpuTemp: t3 };
+  const partial = catalog.filter((s) => s.id !== t3);
+  assert.equal(effectiveMap(chosen, partial).gpuTemp, recommend(partial).gpuTemp);
+  assert.equal(effectiveMap(chosen, catalog).gpuTemp, t3);
+});
+
+test('effectiveMap: empty catalog keeps the choices as-is', () => {
+  const chosen = { ...emptySensorMap(), pump: 'x' };
+  assert.deepEqual(effectiveMap(chosen, []), chosen);
 });

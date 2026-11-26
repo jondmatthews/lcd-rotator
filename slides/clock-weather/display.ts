@@ -43,6 +43,7 @@ const clockWeather: SlideModule = {
     let timer: number | undefined;
     let weatherTimer: number | undefined;
     let last: Weather | null = null;
+    let request = 0;   // only the newest request may update the row
 
     root.innerHTML = `<style>${CSS}</style><div class="cw">
       <div><span class="cw-time"></span><span class="cw-ampm"></span></div>
@@ -69,13 +70,16 @@ const clockWeather: SlideModule = {
       row.innerHTML = `${last.glyph} ${last.tempNow}° ${escapeHtml(last.label)} · H ${last.high} L ${last.low}${age}`;
     };
     const loadWeather = async () => {
+      const mine = ++request;
       const loc = locationOf(settings);
       if (!loc) { last = null; renderWeather(); return; }
       try {
         const r = await ctx.api(`/weather?lat=${loc.lat}&lon=${loc.lon}&units=${prefs.units}`);
-        if (r.ok) last = (await r.json()) as Weather;   // on failure keep the last value
+        const w = r.ok ? ((await r.json()) as Weather) : null;
+        if (mine !== request) return;   // a newer request (location/units changed) owns the row now
+        if (w) last = w;                // on failure keep the last value
       } catch { /* keep the last value */ }
-      renderWeather();
+      if (mine === request) renderWeather();
     };
 
     return {

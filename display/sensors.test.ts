@@ -148,3 +148,13 @@ test('works with a plugin that only answers numeric request ids', async () => {
   assert.equal(list.length, 1);
   assert.equal(list[0]!.name, coolant.name);
 });
+
+test('collectChanged returns only values that changed since the last send', async () => {
+  const { collectChanged } = await import('./sensors.ts');
+  const last = new Map<string, string>();
+  const vals: Record<string, string | null> = { a: '1', b: '2', c: null };
+  assert.deepEqual(collectChanged(['a', 'b', 'c'], (id) => vals[id] ?? null, last), { a: '1', b: '2' });
+  assert.deepEqual(collectChanged(['a', 'b', 'c'], (id) => vals[id] ?? null, last), {});
+  vals.b = '3';
+  assert.deepEqual(collectChanged(['a', 'b', 'c'], (id) => vals[id] ?? null, last), { b: '3' });
+});

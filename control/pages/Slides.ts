@@ -38,7 +38,7 @@ export function Slides() {
     if (!base || problem) return;
     setSaving(true);
     try {
-      const cfg = await api.putSlides(base.version, draft);
+      const cfg = await api.putSlides(base.slidesVersion, draft);
       setBase(cfg); setDraft(cfg.slides); setMsg({ kind: 'info', text: 'Saved — the LCD updates in a moment.' });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {

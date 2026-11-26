@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { SENSOR_ROLES, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
-import { emptySensorMap } from '../shared/sensor-roles.ts';
+import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
 
 export class StoreError extends Error {}
 /** A save based on an older config version (someone else saved in between). */
 export class StoreConflict extends StoreError {}
 
-export interface SensorState { map: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
+/** map = what the LCD uses (effective); chosen = Jon's explicit picks (null = use the recommendation). */
+export interface SensorState { map: SensorMap; chosen: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
 
 export interface Store {
   getConfig(): DisplayConfig;
@@ -17,7 +18,12 @@ export interface Store {
   getSensorState(): SensorState;
   setSensorMap(patch: Partial<SensorMap>): DisplayConfig;
   setHiddenDevices(devices: string[]): void;
+  /** Persist a catalog reported by the real LCD (also becomes the live catalog). */
   saveCatalog(catalog: SensorInfo[]): void;
+  /** Use a catalog for this session only (a desktop dev display before any LCD has reported). */
+  setLiveCatalog(catalog: SensorInfo[]): void;
+  /** true once the real LCD has reported a catalog */
+  hasSavedCatalog(): boolean;
   close(): void;
 }
 
@@ -105,10 +111,15 @@ export function openStore(dbPath: string): Store {
       putMeta.run('schema', SCHEMA_VERSION);
     });
   }
+  if (meta('slidesVersion') === undefined) putMeta.run('slidesVersion', meta('version') ?? '1');
+  let liveCatalog: SensorInfo[] | null = null;   // in-memory only; see setLiveCatalog
   const json = <T>(key: string, fallback: T): T => {
     const v = meta(key);
     return v === undefined ? fallback : (JSON.parse(v) as T);
   };
+
+  const chosen = (): SensorMap => ({ ...emptySensorMap(), ...json<Partial<SensorMap>>('sensorMap', {}) });
+  const catalogNow = (): SensorInfo[] => liveCatalog ?? json<SensorInfo[]>('catalog', []);
 
   function getConfig(): DisplayConfig {
     const rows = selectSlides.all() as { id: string; type: string; enabled: number; duration_sec: number; settings: string }[];
@@ -118,7 +129,8 @@ export function openStore(dbPath: string): Store {
         id: r.id, type: r.type, enabled: r.enabled === 1, durationSec: r.duration_sec, settings: JSON.parse(r.settings),
       })),
       prefs: JSON.parse(meta('prefs') ?? JSON.stringify(SEED_PREFS)),
-      sensorMap: { ...emptySensorMap(), ...json<Partial<SensorMap>>('sensorMap', {}) },
+      slidesVersion: Number(meta('slidesVersion')),
+      sensorMap: effectiveMap(chosen(), catalogNow()),
     };
   }
 
@@ -127,23 +139,25 @@ export function openStore(dbPath: string): Store {
     setSlides(slides, expectedVersion) {
       const valid = validateSlides(slides);
       tx(() => {
-        if (expectedVersion !== undefined && expectedVersion !== Number(meta('version'))) {
-          throw new StoreConflict(`config changed since version ${expectedVersion} (now ${meta('version')})`);
+        // Only another slide save conflicts; prefs or sensor changes don't touch slidesVersion.
+        if (expectedVersion !== undefined && expectedVersion !== Number(meta('slidesVersion'))) {
+          throw new StoreConflict(`slides changed since version ${expectedVersion} (now ${meta('slidesVersion')})`);
         }
         writeSlides(valid);
+        putMeta.run('slidesVersion', String(Number(meta('slidesVersion')) + 1));
         bump();
       });
       return getConfig();
     },
     getSensorState() {
-      return { map: getConfig().sensorMap, hiddenDevices: json<string[]>('hiddenDevices', []), catalog: json<SensorInfo[]>('catalog', []) };
+      return { map: getConfig().sensorMap, chosen: chosen(), hiddenDevices: json<string[]>('hiddenDevices', []), catalog: catalogNow() };
     },
     setSensorMap(patch) {
       for (const [role, id] of Object.entries(patch)) {
         if (!(SENSOR_ROLES as string[]).includes(role)) throw new StoreError(`unknown sensor role "${role}"`);
         if (id !== null && typeof id !== 'string') throw new StoreError(`sensor id for "${role}" must be a string or null`);
       }
-      const next = { ...getConfig().sensorMap, ...patch };
+      const next = { ...chosen(), ...patch };
       tx(() => { putMeta.run('sensorMap', JSON.stringify(next)); bump(); });
       return getConfig();
     },
@@ -153,7 +167,12 @@ export function openStore(dbPath: string): Store {
     },
     saveCatalog(catalog) {
       putMeta.run('catalog', JSON.stringify(catalog));
+      liveCatalog = null;
     },
+    setLiveCatalog(catalog) {
+      liveCatalog = catalog;
+    },
+    hasSavedCatalog: () => json<SensorInfo[]>('catalog', []).length > 0,
     patchPrefs(p) {
       const next = validatePrefs({ ...getConfig().prefs, ...p });
       tx(() => { putMeta.run('prefs', JSON.stringify(next)); bump(); });

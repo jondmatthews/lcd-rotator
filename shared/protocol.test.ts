@@ -60,3 +60,9 @@ test('parseCommand rejects interrupt holdSec above one hour', () => {
   assert.equal(parseCommand({ name: 'interrupt', slideId: 'a', holdSec: 3601 }), null);
   assert.ok(parseCommand({ name: 'interrupt', slideId: 'a', holdSec: 3600 }));
 });
+
+test('sensorValues message: string values only', () => {
+  assert.deepEqual(parseClientMessage(JSON.stringify({ t: 'sensorValues', values: { a: '1', b: '2.5' } })), { t: 'sensorValues', values: { a: '1', b: '2.5' } });
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'sensorValues', values: { a: 1 } })), null);
+  assert.equal(parseClientMessage(JSON.stringify({ t: 'sensorValues', values: [] })), null);
+});

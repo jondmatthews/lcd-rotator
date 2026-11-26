@@ -243,3 +243,18 @@ test('system-stats updates on sensor change and stops listening when hidden', ()
   assert.equal(h.listeners.size, 1);
   h.slide.destroy(); h.win.close();
 });
+
+test('clock-weather: a late response for the previous location is ignored', async () => {
+  const pending: ((r: Response) => void)[] = [];
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: () => new Promise<Response>((res) => pending.push(res)) });
+  slide.show();
+  await tick();
+  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { units: 'F', clock24h: false });
+  await tick();
+  pending[1]!(weatherJson({ tempNow: 40, label: 'Detroit weather' }));
+  await tick(); await tick();
+  pending[0]!(weatherJson({ tempNow: 99, label: 'Ann Arbor weather' }));
+  await tick(); await tick();
+  assert.ok((row().textContent ?? '').includes('Detroit weather'), row().textContent ?? '');
+  slide.destroy(); win.close();
+});

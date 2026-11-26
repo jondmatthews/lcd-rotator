@@ -11,6 +11,7 @@ import { choicesFor } from '../shared/sensor-roles.ts';
 import { parseCommand, SENSOR_ROLES, type Prefs, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 
 const MAX_BODY = 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 8000;
 const CONTROL_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.map': 'application/json',
@@ -87,7 +88,8 @@ export function createServer(opts: ServerOpts): http.Server {
     if (q.trim().length < 2) return [];
     let body: { results?: { name: string; admin1?: string; country?: string; latitude: number; longitude: number }[] };
     try {
-      const r = await fetchImpl(`${config.geocodeUrl}/v1/search?${new URLSearchParams({ name: q.trim(), count: '5', language: 'en', format: 'json' })}`);
+      const r = await fetchImpl(`${config.geocodeUrl}/v1/search?${new URLSearchParams({ name: q.trim(), count: '5', language: 'en', format: 'json' })}`,
+        { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       body = await r.json();
     } catch (e) {
@@ -164,8 +166,10 @@ export function createServer(opts: ServerOpts): http.Server {
         return sendJson(res, 200, [...registry.values()].map((m) => ({ type: m.type, name: m.name, version: m.version, settings: m.settings })));
       case 'GET /api/sensors': {
         const st = store.getSensorState();
-        const choices = Object.fromEntries(SENSOR_ROLES.map((r) => [r, choicesFor(r, st.catalog, st.hiddenDevices)]));
-        return sendJson(res, 200, { ...st, choices });
+        const live = hub.sensorValues();   // the saved catalog's values are a snapshot; overlay the LCD's latest
+        const catalog = st.catalog.map((s) => (live[s.id] !== undefined ? { ...s, value: live[s.id]! } : s));
+        const choices = Object.fromEntries(SENSOR_ROLES.map((r) => [r, choicesFor(r, catalog, st.hiddenDevices)]));
+        return sendJson(res, 200, { ...st, catalog, choices });
       }
       case 'PUT /api/sensors/map': {
         const body = await readJson(req);

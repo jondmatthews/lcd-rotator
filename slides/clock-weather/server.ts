@@ -28,7 +28,7 @@ export function createWeatherServer(opts: { fetchImpl: typeof fetch; now: () => 
       forecast_days: '1', timezone: 'auto',
     });
     if (units === 'F') q.set('temperature_unit', 'fahrenheit');
-    const r = await opts.fetchImpl(`${base}/v1/forecast?${q}`);
+    const r = await opts.fetchImpl(`${base}/v1/forecast?${q}`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`Open-Meteo HTTP ${r.status}`);
     const d = (await r.json()) as OpenMeteo;
     const now = d.current?.temperature_2m;

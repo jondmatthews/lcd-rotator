@@ -194,14 +194,14 @@ test('invalid message is logged as a warning, connection survives', async () => 
 
 test('onCatalog is called for accepted (device) catalogs only', async () => {
   const seen: string[][] = [];
-  const { url } = await setup(undefined, { onCatalog: (list) => seen.push(list.map((x) => x.id)) });
+  const { url } = await setup(undefined, { onCatalog: (list, role) => seen.push([role, ...list.map((x) => x.id)]) });
   const preview = await connect(url, 'preview');
   const device = await connect(url, 'device');
   preview.send({ t: 'sensorCatalog', sensors: [sensor('p')] });
   device.send({ t: 'sensorCatalog', sensors: [sensor('d')] });
   await until(() => seen.length === 1);
   await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(seen, [['d']]);
+  assert.deepEqual(seen, [['device', 'd']]);
 });
 
 test('current is cleared when the device that reported it disconnects', async () => {
@@ -222,4 +222,26 @@ test('current survives another client disconnecting', async () => {
   preview.ws.close();
   await until(() => hub.clients().length === 1);
   assert.equal(hub.current()?.slideId, 'a');
+});
+
+test('an onCatalog that throws is logged, not fatal', async () => {
+  const { hub, url } = await setup(undefined, { onCatalog: () => { throw new Error('disk full'); } });
+  const device = await connect(url, 'device');
+  device.send({ t: 'sensorCatalog', sensors: [sensor('d')] });
+  await until(() => hub.logs().some((l) => l.level === 'error' && /disk full/.test(l.msg)));
+  device.send(status('still-alive'));
+  await until(() => hub.current()?.slideId === 'still-alive');
+});
+
+test('live sensor values are kept from the device and ignored from the preview', async () => {
+  const { hub, url } = await setup();
+  const preview = await connect(url, 'preview');
+  const device = await connect(url, 'device');
+  device.send({ t: 'sensorValues', values: { a: '1.5', b: '2' } });
+  await until(() => hub.sensorValues().a === '1.5');
+  device.send({ t: 'sensorValues', values: { a: '3' } });
+  preview.send({ t: 'sensorValues', values: { a: '99', c: '9' } });
+  await until(() => hub.sensorValues().a === '3');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(hub.sensorValues(), { a: '3', b: '2' });
 });

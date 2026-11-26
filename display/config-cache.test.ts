@@ -7,6 +7,7 @@ import { emptySensorMap } from '../shared/sensor-roles.ts';
 
 const cfg: DisplayConfig = {
   version: 3,
+  slidesVersion: 2,
   slides: [{ id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} }],
   prefs: { units: 'C', clock24h: true },
   sensorMap: emptySensorMap(),

@@ -20,6 +20,8 @@ export interface Hub {
   clients(): ClientInfo[];
   current(): CurrentStatus | null;
   catalog(): SensorInfo[];
+  /** latest live reading per sensor id, as reported by the LCD */
+  sensorValues(): Record<string, string>;
   logs(since?: number): LogEntry[];
   close(): void;
 }
@@ -30,7 +32,7 @@ export function createHub(opts: {
   store: Store;
   logLimit?: number;
   currentDisplayVersion?: () => string | null;
-  onCatalog?: (sensors: SensorInfo[]) => void;
+  onCatalog?: (sensors: SensorInfo[], role: Role) => void;
 }): Hub {
   const logLimit = opts.logLimit ?? 2000;
   const wss = new WebSocketServer({ noServer: true });
@@ -39,6 +41,7 @@ export function createHub(opts: {
   let current: CurrentStatus | null = null;
   let currentFrom: WebSocket | null = null;   // the client whose status `current` holds
   let catalog: SensorInfo[] = [];
+  const liveValues: Record<string, string> = {};   // latest sensor readings from the LCD
   const logs: LogEntry[] = [];
 
   function addLog(entry: LogEntry): void {
@@ -88,8 +91,16 @@ export function createHub(opts: {
         case 'sensorCatalog':
           if (authoritative(info.role)) {
             catalog = msg.sensors;
-            opts.onCatalog?.(msg.sensors);
+            try {
+              opts.onCatalog?.(msg.sensors, info.role);
+            } catch (err) {
+              // A store error here must never take down the server that drives the LCD.
+              addLog({ at: Date.now(), role: info.role, level: 'error', msg: `hub: handling sensor catalog failed: ${err instanceof Error ? err.message : String(err)}` });
+            }
           }
+          break;
+        case 'sensorValues':
+          if (authoritative(info.role)) Object.assign(liveValues, msg.values);
           break;
         case 'log': {
           const entry: LogEntry = { at: Date.now(), role: info.role, level: msg.level, msg: msg.msg };
@@ -125,6 +136,7 @@ export function createHub(opts: {
     clients: () => [...registered.values()],
     current: () => current,
     catalog: () => catalog,
+    sensorValues: () => ({ ...liveValues }),
     logs: (since) => (since === undefined ? [...logs] : logs.filter((l) => l.at > since)),
     close() {
       for (const ws of wss.clients) ws.terminate();

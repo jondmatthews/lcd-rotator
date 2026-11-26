@@ -11,7 +11,7 @@ import { openStore, type Store } from './store.ts';
 import { loadConfig } from './config.ts';
 import type { BundleSource } from './bundle.ts';
 import type { SlideServerPart } from './slide-servers.ts';
-import { emptySensorMap } from '../shared/sensor-roles.ts';
+import { emptySensorMap, recommend } from '../shared/sensor-roles.ts';
 import type { ServerMessage } from '../shared/protocol.ts';
 
 let cleanup: (() => Promise<void>)[] = [];
@@ -213,11 +213,14 @@ test('sensors API: state, choices, map and hidden devices', async () => {
   store.saveCatalog(catalog);
   const s = await (await fetch(base + '/api/sensors')).json();
   assert.equal(s.catalog.length, catalog.length);
-  assert.deepEqual(s.map, emptySensorMap());
+  assert.deepEqual(s.map, recommend(catalog), 'effective map defaults to the recommendation');
+  assert.deepEqual(s.chosen, emptySensorMap());
   assert.equal(s.choices.coolant.recommended.name, 'iCUE LINK TITAN II: Coolant Temp');
-  const put = await fetch(base + '/api/sensors/map', json({ pump: 'x1' }));
+  const t3 = catalog.find((x: { device: string; name: string }) => x.device.startsWith('NVIDIA') && x.name === 'Temp #3').id;
+  const put = await fetch(base + '/api/sensors/map', json({ gpuTemp: t3 }));
   assert.equal(put.status, 200);
-  assert.equal((await put.json()).sensorMap.pump, 'x1');
+  assert.equal((await put.json()).sensorMap.gpuTemp, t3);
+  assert.equal((await (await fetch(base + '/api/sensors')).json()).chosen.gpuTemp, t3);
   assert.equal((await fetch(base + '/api/sensors/map', json({ fan: 'x' }))).status, 400);
   const hid = await fetch(base + '/api/sensors/hidden-devices', json(['HS80']));
   assert.deepEqual(await hid.json(), { hiddenDevices: ['HS80'] });
@@ -226,8 +229,10 @@ test('sensors API: state, choices, map and hidden devices', async () => {
 
 test('GET /api/geocode proxies Open-Meteo and shapes results', async () => {
   const calls: string[] = [];
-  const fetchImpl = (async (url: string) => {
+  const signals: unknown[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
     calls.push(String(url));
+    signals.push(init?.signal);
     return new Response(JSON.stringify({ results: [{ name: 'Ann Arbor', admin1: 'Michigan', country: 'United States', latitude: 42.27, longitude: -83.74 }] }));
   }) as typeof fetch;
   const { base } = await setup(undefined, { fetchImpl });
@@ -236,6 +241,7 @@ test('GET /api/geocode proxies Open-Meteo and shapes results', async () => {
   assert.deepEqual(r, [{ name: 'Ann Arbor', admin1: 'Michigan', country: 'United States', lat: 42.27, lon: -83.74 }]);
   assert.equal(calls.length, 1);
   assert.match(calls[0]!, /^http:\/\/geo\.test\/v1\/search\?name=Ann\+Arbor&count=5/);
+  assert.ok(signals[0] instanceof AbortSignal, 'geocode has a timeout');
 });
 
 test('GET /api/geocode upstream failure is 502', async () => {
@@ -268,4 +274,30 @@ test('a throwing slide server part is a 500, not a crash', async () => {
   const r = await fetch(base + '/api/slides/boom/x');
   assert.equal(r.status, 500);
   assert.equal((await fetch(base + '/api/state')).status, 200);
+});
+
+test('/api/sensors shows live values from the LCD over the saved snapshot', async () => {
+  const { base, store } = await setup();
+  const catalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../shared/fixtures/device-catalog.json'), 'utf8'));
+  store.saveCatalog(catalog);
+  const coolant = catalog.find((s: { name: string }) => s.name === 'iCUE LINK TITAN II: Coolant Temp');
+  const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  await new Promise((r) => ws.once('open', r));
+  cleanup.push(async () => { ws.close(); });
+  ws.send(JSON.stringify({ t: 'hello', role: 'device', displayVersion: 'v', loaderVersion: '2', bootPath: 'live', viewport: [1256, 696], deviceId: null }));
+  ws.send(JSON.stringify({ t: 'sensorValues', values: { [coolant.id]: '31.25' } }));
+  const end = Date.now() + 2000;
+  let s;
+  do { s = await (await fetch(base + '/api/sensors')).json(); } while (s.choices.coolant.recommended.value !== '31.25' && Date.now() < end && await new Promise((r) => setTimeout(r, 20)) === undefined);
+  assert.equal(s.choices.coolant.recommended.value, '31.25');
+  assert.equal(s.catalog.find((x: { id: string }) => x.id === coolant.id).value, '31.25');
+});
+
+test('a prefs change between loading and saving slides is not a conflict', async () => {
+  const { base } = await setup();
+  const { config } = await (await fetch(base + '/api/state')).json();
+  await fetch(base + '/api/prefs', { ...json({ units: 'F' }), method: 'PATCH' });
+  const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
+  const r = await fetch(base + '/api/slides', json({ version: config.slidesVersion, slides: [s] }));
+  assert.equal(r.status, 200);
 });

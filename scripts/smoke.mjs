@@ -83,7 +83,7 @@ try {
 
   step = '2 command';
   const { config } = await api('GET', '/api/state');
-  await api('PUT', '/api/slides', { version: config.version, slides: config.slides.map((s) => ({ ...s, enabled: true, durationSec: 3 })) });
+  await api('PUT', '/api/slides', { version: config.slidesVersion, slides: config.slides.map((s) => ({ ...s, enabled: true, durationSec: 3 })) });
   await api('POST', '/api/commands', { name: 'goto', slideId: 'clock-1' });
   await api('POST', '/api/commands', { name: 'next' });
   await waitFor('current is test-card-1', async () => (await api('GET', '/api/state')).current?.slideId === 'test-card-1');
@@ -130,7 +130,7 @@ try {
 
   step = '11 weather row';
   const st = await api('GET', '/api/state');
-  await api('PUT', '/api/slides', { version: st.config.version, slides: st.config.slides.map((s) =>
+  await api('PUT', '/api/slides', { version: st.config.slidesVersion, slides: st.config.slides.map((s) =>
     s.id === 'clock-1' ? { ...s, settings: { ...s.settings, location: { name: 'Ann Arbor, Michigan', lat: 42.27, lon: -83.74 } } } : s) });
   await api('POST', '/api/commands', { name: 'goto', slideId: 'clock-1' });
   await waitFor('weather row shows a temperature', async () => /72°/.test(await page.evaluate(() =>

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openStore, StoreConflict, StoreError } from './store.ts';
-import { emptySensorMap } from '../shared/sensor-roles.ts';
+import { emptySensorMap, recommend } from '../shared/sensor-roles.ts';
 import type { SlideInstance } from '../shared/protocol.ts';
 
 const tmpDb = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-store-')), 'sub', 'rotator.db');
@@ -93,7 +93,7 @@ const sensor = (id: string, device = 'D') => ({ id, device, name: id, type: 'tem
 test('new store has schema 2 and an empty sensor map', () => {
   const s = openStore(tmpDb());
   assert.deepEqual(s.getConfig().sensorMap, emptySensorMap());
-  assert.deepEqual(s.getSensorState(), { map: emptySensorMap(), hiddenDevices: [], catalog: [] });
+  assert.deepEqual(s.getSensorState(), { map: emptySensorMap(), chosen: emptySensorMap(), hiddenDevices: [], catalog: [] });
   s.close();
 });
 
@@ -158,4 +158,60 @@ test('hidden devices and catalog round-trip without bumping version', () => {
   assert.deepEqual(st.catalog.map((x) => x.id), ['a', 'b']);
   assert.throws(() => s2.setHiddenDevices('HS80' as never), StoreError);
   s2.close();
+});
+
+const fixture = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../shared/fixtures/device-catalog.json'), 'utf8'));
+
+test('sensorMap in config is the effective map; explicit choices are kept separately', () => {
+  const s = openStore(tmpDb());
+  s.saveCatalog(fixture);
+  const rec = recommend(fixture);
+  assert.deepEqual(s.getConfig().sensorMap, rec);
+  assert.deepEqual(s.getSensorState().chosen, emptySensorMap());
+  const t3 = fixture.find((x: { name: string; device: string }) => x.device.startsWith('NVIDIA') && x.name === 'Temp #3').id;
+  s.setSensorMap({ gpuTemp: t3 });
+  assert.equal(s.getConfig().sensorMap.gpuTemp, t3);
+  s.saveCatalog(fixture.filter((x: { id: string }) => x.id !== t3));   // sensor briefly missing
+  assert.equal(s.getConfig().sensorMap.gpuTemp, rec.gpuTemp);
+  assert.equal(s.getSensorState().chosen.gpuTemp, t3, 'choice survives');
+  s.saveCatalog(fixture);
+  assert.equal(s.getConfig().sensorMap.gpuTemp, t3);
+  s.setSensorMap({ gpuTemp: null });   // back to recommended
+  assert.equal(s.getConfig().sensorMap.gpuTemp, rec.gpuTemp);
+  s.close();
+});
+
+test('a live (unsaved) catalog drives the effective map without being persisted', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  s.setLiveCatalog([sensor('mock-coolant')].map((x) => ({ ...x, name: 'iCUE LINK TITAN II: Coolant Temp' })));
+  assert.equal(s.getConfig().sensorMap.coolant, 'mock-coolant');
+  assert.equal(s.getSensorState().catalog.length, 1);
+  s.close();
+  const s2 = openStore(db);
+  assert.deepEqual(s2.getSensorState().catalog, []);
+  assert.equal(s2.getConfig().sensorMap.coolant, null);
+  s2.close();
+});
+
+test('slide saves conflict only with slide saves, not prefs or sensor changes', () => {
+  const s = openStore(tmpDb());
+  const sv = s.getConfig().slidesVersion;
+  s.patchPrefs({ units: 'F' });
+  s.setSensorMap({ pump: 'p1' });
+  assert.doesNotThrow(() => s.setSlides([slide('a')], sv));
+  assert.throws(() => s.setSlides([slide('b')], sv), StoreConflict);
+  s.close();
+});
+
+test('existing v2 databases get a slidesVersion', () => {
+  const db = tmpDb();
+  openStore(db).close();
+  const raw = new DatabaseSync(db);
+  raw.exec("DELETE FROM meta WHERE key = 'slidesVersion'");
+  raw.close();
+  const s = openStore(db);
+  assert.equal(typeof s.getConfig().slidesVersion, 'number');
+  assert.doesNotThrow(() => s.setSlides([slide('a')], s.getConfig().slidesVersion));
+  s.close();
 });

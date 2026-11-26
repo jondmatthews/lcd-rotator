@@ -71,3 +71,20 @@ export function choicesFor(role: SensorRole, catalog: SensorInfo[], hiddenDevice
     .sort((a, b) => a.device.localeCompare(b.device) || a.name.localeCompare(b.name));
   return { recommended, alternatives, others };
 }
+
+/**
+ * What the LCD actually uses: Jon's explicit choice when iCUE reports that sensor, otherwise the
+ * recommendation. Choices are never overwritten here, so a sensor that is briefly missing (driver reset,
+ * device enumerating late) comes back as soon as iCUE reports it again.
+ */
+export function effectiveMap(chosen: SensorMap, catalog: SensorInfo[]): SensorMap {
+  if (!catalog.length) return { ...chosen };
+  const ids = new Set(catalog.map((s) => s.id));
+  const rec = recommend(catalog);
+  const out = emptySensorMap();
+  for (const role of SENSOR_ROLES) {
+    const c = chosen[role];
+    out[role] = c !== null && ids.has(c) ? c : rec[role] ?? c;
+  }
+  return out;
+}

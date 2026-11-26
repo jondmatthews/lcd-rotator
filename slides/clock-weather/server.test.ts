@@ -7,15 +7,17 @@ const OM = { current: { temperature_2m: 71.6, weather_code: 2 }, daily: { temper
 function harness(respond: (url: string) => unknown = () => OM) {
   let t = 1_000_000;
   const calls: string[] = [];
-  const fetchImpl = (async (url: string) => {
+  const signals: unknown[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
     calls.push(String(url));
+    signals.push(init?.signal);
     const body = respond(String(url));
     if (body instanceof Error) throw body;
     return new Response(JSON.stringify(body));
   }) as typeof fetch;
   const srv = createWeatherServer({ fetchImpl, now: () => t, baseUrl: 'http://wx' });
   const get = (q: string) => srv.handle({ method: 'GET', path: '/weather', query: new URLSearchParams(q), body: undefined });
-  return { srv, calls, get, advance: (ms: number) => { t += ms; } };
+  return { srv, calls, signals, get, advance: (ms: number) => { t += ms; } };
 }
 
 test('fetches and shapes current conditions and today', async () => {
@@ -92,4 +94,10 @@ test('describeWmo covers common codes and unknowns', () => {
   assert.equal(describeWmo(61).label, 'Rain');
   assert.equal(describeWmo(999).label, 'Unknown');
   for (const c of [0, 1, 2, 3, 45, 51, 61, 71, 80, 95]) assert.ok(describeWmo(c).glyph.length > 0);
+});
+
+test('upstream requests carry a timeout signal', async () => {
+  const { get, signals } = harness();
+  await get('lat=1&lon=2&units=C');
+  assert.ok(signals[0] instanceof AbortSignal);
 });

@@ -5,7 +5,7 @@ import { Rotation, type Scheduler } from './rotation.ts';
 import { Connection } from './connection.ts';
 import { loadCachedConfig, saveCachedConfig } from './config-cache.ts';
 import { captureGlobalErrors, createLogger } from './log.ts';
-import { mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
+import { collectChanged, mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
 import { Stage } from './stage.ts';
 import { shouldReload } from './reload-policy.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
@@ -33,7 +33,8 @@ window.__rotatorBooted = true;   // the loader checks this right after running u
 const STATUS_EVERY_MS = 10_000;
 const MEMORY_EVERY_MS = 60_000;
 const SENSOR_NOTIFY_MS = 1000;
-const EMPTY: DisplayConfig = { version: 0, slides: [], prefs: { units: 'C', clock24h: false }, sensorMap: emptySensorMap() };
+const SENSOR_VALUES_EVERY_MS = 5000;   // live readings for the control page's Sensors view
+const EMPTY: DisplayConfig = { version: 0, slidesVersion: 0, slides: [], prefs: { units: 'C', clock24h: false }, sensorMap: emptySensorMap() };
 
 const boot: BootInfo = window.__rotatorBoot ?? { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
 const role: Role = typeof iCUE === 'undefined' ? 'browser' : iCUE.isPreview === true ? 'preview' : 'device';
@@ -58,6 +59,7 @@ captureGlobalErrors(window, log);
 // --- sensors ----------------------------------------------------------------
 let sensors: SensorSource | null = null;
 let sensorInfo = new Map<string, SensorInfo>();
+const lastSentValues = new Map<string, string>();
 let sensorMap: SensorMap = emptySensorMap();
 const sensorListeners = new Set<() => void>();
 let sensorNotifyTimer: number | undefined;
@@ -157,6 +159,7 @@ connection = new Connection({
       t: 'hello', role, displayVersion: boot.version ?? 'dev', loaderVersion: boot.loaderVersion, bootPath: boot.path,
       viewport: [window.innerWidth, window.innerHeight], deviceId: typeof device === 'undefined' ? null : device.deviceId ?? null,
     });
+    lastSentValues.clear();   // the server may have restarted: resend everything
     if (sensors && role !== 'preview') void sensors.list().then((list) => send({ t: 'sensorCatalog', sensors: list }));
   },
   onMessage(m) {
@@ -184,6 +187,11 @@ void pluginReady.then((plugin) => {
 });
 
 window.setInterval(sendStatus, STATUS_EVERY_MS);
+window.setInterval(() => {
+  if (!sensors || role === 'preview' || !connection.connected) return;
+  const values = collectChanged([...sensorInfo.keys()], (id) => sensors!.value(id), lastSentValues);
+  if (Object.keys(values).length) send({ t: 'sensorValues', values });
+}, SENSOR_VALUES_EVERY_MS);
 window.setInterval(() => {
   const mem = (performance as Performance & { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
   if (mem) log.info('memory', { used: mem.usedJSHeapSize, total: mem.totalJSHeapSize });
