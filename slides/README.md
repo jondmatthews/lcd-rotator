@@ -55,6 +55,22 @@ Rules:
 - **Never throw on purpose.** If something's missing, show `—`. A slide that throws is skipped
   and logged, not fatal.
 
+## Themes
+
+One theme applies to every slide (Settings → Theme). The display puts it on `#app` as `data-theme`, and
+`display/main.css` gives each theme its values for these variables:
+
+`--bg --fg --muted --faint --rule --track --tick --tick-major --load --warm --cell-off --font --num-weight --glow`
+
+- **Use the variables, never fixed colours or fonts**, and your slide follows every theme with no extra work.
+  `--load` is for machine values and `--warm` for the outside world.
+- **Big numbers** get `font-weight: var(--num-weight); text-shadow: var(--glow);`.
+- **Layout changes only when you need them.** Add rules like `[data-theme="signal"] .my-thing { … }` and keep one
+  markup that serves every theme, so switching restyles the slide live without a remount.
+  `slides/system-stats` and `slides/clock-weather` both do this.
+- **A new theme** is an entry in `shared/themes.ts` plus an `#app[data-theme="<id>"]` block of variables in
+  `display/main.css`. Keep text at least 4.5:1 against `--bg`.
+
 ## The server part (optional)
 
 `server.ts` default-exports a `SlideServerPart` (see `server/slide-servers.ts`):

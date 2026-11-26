@@ -1,11 +1,12 @@
 import { html } from 'htm/preact';
 import { useEffect, useState } from 'preact/hooks';
-import { api } from '../api.ts';
+import { api as defaultApi, type Api } from '../api.ts';
 import { usePoll } from '../hooks.ts';
 import { Icon } from '../icons.ts';
 import { formatClock } from '../format.ts';
 import { Notice, explain } from '../ui.ts';
 import type { Prefs } from '../../shared/protocol.ts';
+import { THEMES } from '../../shared/themes.ts';
 
 function useMinute(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -16,8 +17,9 @@ function useMinute(): Date {
   return now;
 }
 
-export function Settings() {
-  const state = usePoll(() => api.getState(), 5000);
+export function Settings(props: { apiImpl?: Api; pollMs?: number }) {
+  const api = props.apiImpl ?? defaultApi;
+  const state = usePoll(() => api.getState(), props.pollMs ?? 5000);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<Partial<Prefs>>({});   // shows the choice at once, before the poll catches up
   const now = useMinute();
@@ -36,6 +38,11 @@ export function Settings() {
     <section class="card flush" aria-label="Display">
       <div class="card-head"><span class="eyebrow">On the LCD</span></div>
       <div class="rows">
+        <div class="setting">
+          <div><div class="setting-label">Theme</div><div class="setting-sub">How every slide looks</div></div>
+          <span class="seg" role="group" aria-label="Theme">
+            ${THEMES.map((t) => seg(prefs?.theme === t.id, t.name, () => set({ theme: t.id })))}</span>
+        </div>
         <div class="setting">
           <div><div class="setting-label">PC sensors</div><div class="setting-sub">CPU, GPU and coolant temperatures</div></div>
           <span class="seg" role="group" aria-label="Sensor temperature units">
