@@ -6,7 +6,7 @@ import { Window } from 'happy-dom';
 import { registry } from '../display/slides.generated.ts';
 import type { SlideContext, SlideModule } from '../display/slide-api.ts';
 import type { Prefs } from '../shared/protocol.ts';
-import { loadDash } from './system-stats/display.ts';
+import { loadCells, loadDash } from './system-stats/display.ts';
 import { dayPosition, iconFor } from './clock-weather/display.ts';
 
 const folders = fs.readdirSync(import.meta.dirname, { withFileTypes: true })
@@ -366,4 +366,42 @@ test('clock-weather: the day scale marks now and labels hours in the clock forma
   slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
   assert.deepEqual(labels(), ['12a', '6a', '12p', '6p', '12a']);
   slide.hide(); slide.destroy(); win.close();
+});
+
+// ---- themes: Signal look for system-stats ----
+test('system-stats: loadCells lights round(load/100*n) of n cells, clamped; none without a number', () => {
+  assert.equal(loadCells('0'), 0);
+  assert.equal(loadCells('6.06'), 1);
+  assert.equal(loadCells('50'), 10);
+  assert.equal(loadCells('100'), 20);
+  assert.equal(loadCells('150'), 20);
+  assert.equal(loadCells('-5'), 0);
+  assert.equal(loadCells(null), 0);
+  assert.equal(loadCells('n/a'), 0);
+  assert.equal(loadCells('50', 10), 5);
+});
+
+test('system-stats: each gauge has a 20-cell load bar and corner brackets; lit cells follow the load', () => {
+  const h = mountStats({ ...FULL });
+  h.slide.show();
+  const bar = (role: string) => h.root.querySelector(`.ss-bar[data-for="${role}"]`) as HTMLElement;
+  const lit = (role: string) => bar(role).querySelectorAll('.ss-cell[data-on]').length;
+  assert.equal(bar('cpuLoad').querySelectorAll('.ss-cell').length, 20);
+  assert.equal(bar('gpuLoad').querySelectorAll('.ss-cell').length, 20);
+  assert.equal(lit('gpuLoad'), loadCells('5.00'));
+  h.values.gpuLoad = { value: '50', units: '%' };
+  for (const cb of h.listeners) cb();
+  assert.equal(lit('gpuLoad'), 10);
+  h.values.gpuLoad = { value: '10', units: '%' };
+  for (const cb of h.listeners) cb();
+  assert.equal(lit('gpuLoad'), 2);   // cells turn back off, not only on
+  for (const g of h.root.querySelectorAll('.ss-gauge')) assert.equal(g.querySelectorAll('.ss-bracket').length, 4);
+  h.slide.destroy(); h.win.close();
+});
+
+test('system-stats: an unmapped load leaves every cell off', () => {
+  const h = mountStats({ cpuTemp: FULL.cpuTemp });
+  h.slide.show();
+  assert.equal(h.root.querySelectorAll('.ss-bar[data-for="cpuLoad"] .ss-cell[data-on]').length, 0);
+  h.slide.destroy(); h.win.close();
 });

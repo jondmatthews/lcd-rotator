@@ -5,6 +5,7 @@ import type { Prefs, SensorRole } from '../../shared/protocol.ts';
 // "Instrument" layout: CPU and GPU are two ring gauges. The ring's arc is the load (0–100 %, the number
 // sits in the gap at the bottom in the same colour); the big number in the middle is the temperature.
 // Coolant and pump share a quiet column on the right. Values snap at 5 fps; nothing animates.
+// The Signal theme reuses the same markup: brackets and segmented bars appear, the rings hide (see the CSS).
 const CSS = `
 .ss { position: absolute; inset: 0; box-sizing: border-box; padding: 0 56px; display: flex; align-items: center; gap: 48px; }
 .ss-gauge { position: relative; flex: 0 0 360px; height: 360px; }
@@ -21,7 +22,7 @@ const CSS = `
 .ss-temp .ss-value { display: block; font-size: 136px; font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1; letter-spacing: -0.02em;
                      font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 270px; overflow: hidden; text-align: center; }
 .ss-temp[data-long] .ss-value { font-size: 104px; }   /* "203°" when sensors are in °F */
-.ss [data-missing] .ss-value { color: var(--tick-major); }   /* a dim dash, so a gap doesn't read as a value */
+.ss [data-missing] .ss-value { color: var(--tick-major); text-shadow: none; }   /* a dim dash, so a gap doesn't read as a value */
 .ss [data-missing] .ss-unit { display: none; }
 .ss-load { position: absolute; left: 0; right: 0; bottom: -2px; text-align: center; }
 .ss-load .ss-value { font-size: 52px; font-weight: 400; line-height: 1; color: var(--load); font-variant-numeric: tabular-nums; }
@@ -31,6 +32,37 @@ const CSS = `
 .ss-coolant .ss-value { display: block; font-size: 112px; letter-spacing: -0.02em; }
 .ss-pump .ss-value { font-size: 68px; }
 .ss-unit { font-size: 30px; color: var(--muted); margin-left: 10px; }
+.ss-bracket, .ss-bar { display: none; }   /* Signal only */
+
+/* ---- Signal: two bracket-framed panels with segmented load bars, coolant and pump in a strip below ---- */
+[data-theme="signal"] .ss { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 108px;
+                            gap: 32px 40px; padding: 48px 56px; align-items: stretch; }
+[data-theme="signal"] .ss-gauge { flex: none; height: auto; box-sizing: border-box; padding: 32px 44px;
+                                  display: flex; flex-direction: column; justify-content: space-between; }
+[data-theme="signal"] .ss-ring { display: none; }
+[data-theme="signal"] .ss-center { display: contents; }
+[data-theme="signal"] .ss-label { font-weight: 500; letter-spacing: 0.18em; }
+[data-theme="signal"] .ss-center .ss-label { margin: 0; font-size: 32px; font-weight: 600; color: var(--load); }
+[data-theme="signal"] .ss-temp .ss-value { font-size: 168px; line-height: 0.95; max-width: none; text-align: left; letter-spacing: 0; }
+[data-theme="signal"] .ss-temp[data-long] .ss-value { font-size: 150px; }
+[data-theme="signal"] .ss-bracket { display: block; position: absolute; width: 36px; height: 36px; border: 0 solid var(--load); }
+[data-theme="signal"] .ss-bracket.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
+[data-theme="signal"] .ss-bracket.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
+[data-theme="signal"] .ss-bracket.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
+[data-theme="signal"] .ss-bracket.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
+[data-theme="signal"] .ss-loadrow { display: flex; align-items: center; gap: 18px; }
+[data-theme="signal"] .ss-bar { display: flex; gap: 5px; }
+[data-theme="signal"] .ss-cell { width: 14px; height: 30px; background: var(--cell-off); }
+[data-theme="signal"] .ss-cell[data-on] { background: var(--load); }
+[data-theme="signal"] .ss-load { position: static; text-align: left; }
+[data-theme="signal"] .ss-load .ss-value { font-size: 36px; font-weight: 600; color: var(--fg); }
+[data-theme="signal"] .ss-loop { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; gap: 32px;
+                                 border: 2px solid var(--rule); border-top: 4px solid var(--warm); padding: 0 44px; }
+[data-theme="signal"] .ss-stat { display: flex; align-items: baseline; gap: 22px; }
+[data-theme="signal"] .ss-stat .ss-label { font-size: 28px; color: var(--warm); }
+[data-theme="signal"] .ss-coolant .ss-value, [data-theme="signal"] .ss-pump .ss-value { display: inline; font-size: 64px; letter-spacing: 0; text-shadow: none; }
+[data-theme="signal"] .ss [data-missing] .ss-value { color: var(--tick-major); text-shadow: none; }   /* dim, no glow */
+[data-theme="signal"] .ss-unit { font-size: 28px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; margin-left: 0; }
 `;
 
 const FORMAT: Record<SensorRole, (value: string | null, units: string, prefs: Prefs) => string> = {
@@ -42,8 +74,17 @@ const FORMAT: Record<SensorRole, (value: string | null, units: string, prefs: Pr
   pump: (v) => formatRpm(v),
 };
 
+const CELLS = 20;   // segments in a Signal load bar
+
 // The ring is a 270° arc (open at the bottom) drawn with pathLength=100, so 75 units is a full gauge.
 const ARC = 75;
+
+/** how many of a segmented bar's n cells a load reading lights (0 when there's no number) */
+export function loadCells(value: string | null, n = 20): number {
+  const v = value === null ? NaN : Number.parseFloat(value);
+  if (!Number.isFinite(v)) return 0;
+  return Math.round((Math.min(100, Math.max(0, v)) / 100) * n);
+}
 
 /** stroke-dasharray for a load reading, or null when there's no number to show */
 export function loadDash(value: string | null): string | null {
@@ -74,13 +115,17 @@ const gauge = (label: string, temp: SensorRole, load: SensorRole) => `
       <div class="ss-label">${label}</div>
       <div class="ss-temp" data-role="${temp}"><span class="ss-value">—</span></div>
     </div>
-    <div class="ss-load" data-role="${load}"><span class="ss-value">—</span></div>
+    <div class="ss-loadrow">
+      <div class="ss-bar" data-for="${load}">${'<i class="ss-cell"></i>'.repeat(CELLS)}</div>
+      <div class="ss-load" data-role="${load}"><span class="ss-value">—</span></div>
+    </div>
+    <i class="ss-bracket tl"></i><i class="ss-bracket tr"></i><i class="ss-bracket bl"></i><i class="ss-bracket br"></i>
   </div>`;
 
 const systemStats: SlideModule = {
   type: 'system-stats',
   name: 'System stats',
-  version: '1.1.0',
+  version: '1.2.0',
   settings: [],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
     let prefs = ctx.prefs;
@@ -112,6 +157,10 @@ const systemStats: SlideModule = {
         if (dash === null) { fill.setAttribute('data-empty', ''); continue; }
         fill.removeAttribute('data-empty');
         fill.setAttribute('stroke-dasharray', dash);
+      }
+      for (const bar of root.querySelectorAll('.ss-bar')) {
+        const on = loadCells(ctx.sensor(bar.getAttribute('data-for') as SensorRole)?.value ?? null, CELLS);
+        bar.querySelectorAll('.ss-cell').forEach((cell, i) => cell.toggleAttribute('data-on', i < on));
       }
     };
 
