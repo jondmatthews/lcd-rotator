@@ -1,32 +1,59 @@
 import { html } from 'htm/preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api.ts';
 import { usePoll } from '../hooks.ts';
+import { Icon } from '../icons.ts';
+import { formatClock } from '../format.ts';
+import { Notice, explain } from '../ui.ts';
 import type { Prefs } from '../../shared/protocol.ts';
+
+function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
 
 export function Settings() {
   const state = usePoll(() => api.getState(), 5000);
   const [error, setError] = useState<string | null>(null);
-  const prefs = state.data?.config.prefs;
+  const [pending, setPending] = useState<Partial<Prefs>>({});   // shows the choice at once, before the poll catches up
+  const now = useMinute();
+  const prefs = state.data ? { ...state.data.config.prefs, ...pending } : null;
   const set = async (p: Partial<Prefs>) => {
+    setPending({ ...pending, ...p });
     try { await api.patchPrefs(p); setError(null); state.reload(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setPending({}); }
   };
-  const seg = (on: boolean, label: string, onClick: () => void) => html`<button class=${on ? 'on' : ''} onClick=${onClick}>${label}</button>`;
+  const seg = (on: boolean, label: string, onClick: () => void) =>
+    html`<button type="button" class=${on ? 'on' : ''} aria-pressed=${on} onClick=${onClick}>${label}</button>`;
 
-  return html`
-    ${(error ?? state.error) && html`<div class="error-banner">${error ?? state.error}</div>`}
-    <div class="card">
-      <h2>Display</h2>
-      <div class="row spread item"><span>Temperature</span>
-        <span class="seg">${seg(prefs?.units === 'C', '°C', () => set({ units: 'C' }))}${seg(prefs?.units === 'F', '°F', () => set({ units: 'F' }))}</span></div>
-      <div class="row spread item"><span>Clock</span>
-        <span class="seg">${seg(prefs?.clock24h === false, '12-hour', () => set({ clock24h: false }))}${seg(prefs?.clock24h === true, '24-hour', () => set({ clock24h: true }))}</span></div>
-    </div>
-    <div class="card">
-      <h2>Widget</h2>
-      <p class="muted">Install once in iCUE (Widgets → +). Everything else is controlled from this page.</p>
-      <a class="btn" href="/widget/lcd-rotator.icuewidget">Download lcd-rotator.icuewidget</a>
-      <p class="muted">Display build ${state.data?.displayVersion ?? '—'}</p>
-    </div>`;
+  return html`<div class="page">
+    ${(error ?? state.error) && html`<${Notice}>${explain((error ?? state.error)!)}<//>`}
+    <section class="card flush" aria-label="Display">
+      <div class="card-head"><span class="eyebrow">On the LCD</span></div>
+      <div class="rows">
+        <div class="setting">
+          <div><div class="setting-label">Temperature</div><div class="setting-sub">Sensors and weather</div></div>
+          <span class="seg" role="group" aria-label="Temperature units">
+            ${seg(prefs?.units === 'C', '°C', () => set({ units: 'C' }))}${seg(prefs?.units === 'F', '°F', () => set({ units: 'F' }))}</span>
+        </div>
+        <div class="setting">
+          <div><div class="setting-label">Clock</div><div class="setting-sub num">${prefs ? formatClock(now, prefs.clock24h) : '—'}</div></div>
+          <span class="seg" role="group" aria-label="Clock format">
+            ${seg(prefs?.clock24h === false, '12-hour', () => set({ clock24h: false }))}${seg(prefs?.clock24h === true, '24-hour', () => set({ clock24h: true }))}</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card widget-card" aria-label="iCUE widget">
+      <span class="eyebrow">iCUE widget</span>
+      <p>Install it once in iCUE (Widgets → +) and put it on the LCD. Everything else is controlled from this page.</p>
+      <div><a class="btn" href="/widget/lcd-rotator.icuewidget" download><${Icon} name="download" size=${18} />Download widget</a></div>
+      <div class="faint" style="font-size:var(--t-xs)">lcd-rotator.icuewidget${state.data?.displayVersion && html` · display build <span class="mono">${state.data.displayVersion}</span>`}</div>
+    </section>
+  </div>`;
 }
