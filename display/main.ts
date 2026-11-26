@@ -11,7 +11,7 @@ import { shouldReload } from './reload-policy.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
-import { normalizePrefs } from '../shared/protocol.ts';
+import { normalizeBackgrounds, normalizePrefs } from '../shared/protocol.ts';
 import { applyTheme } from './theme.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
@@ -36,7 +36,7 @@ const STATUS_EVERY_MS = 10_000;
 const MEMORY_EVERY_MS = 60_000;
 const SENSOR_NOTIFY_MS = 1000;
 const SENSOR_VALUES_EVERY_MS = 5000;   // live readings for the control page's Sensors view
-const EMPTY: DisplayConfig = { version: 0, slidesVersion: 0, slides: [], prefs: normalizePrefs(undefined), sensorMap: emptySensorMap() };
+const EMPTY: DisplayConfig = { version: 0, slidesVersion: 0, slides: [], prefs: normalizePrefs(undefined), sensorMap: emptySensorMap(), backgrounds: normalizeBackgrounds(undefined) };
 
 const boot: BootInfo = window.__rotatorBoot ?? { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
 const role: Role = typeof iCUE === 'undefined' ? 'browser' : iCUE.isPreview === true ? 'preview' : 'device';

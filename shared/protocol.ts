@@ -1,5 +1,5 @@
 // Messages and config shared by the server and the display bundle.
-import { DEFAULT_THEME, isTheme, type Theme } from './themes.ts';
+import { DEFAULT_THEME, isTheme, THEMES, type Theme } from './themes.ts';
 
 export type Role = 'device' | 'preview' | 'browser';
 export type BootPath = 'live' | 'script-src' | 'cached' | 'dev';
@@ -15,7 +15,12 @@ export interface SlideInstance {
 export type SensorRole = 'cpuTemp' | 'cpuLoad' | 'gpuTemp' | 'gpuLoad' | 'coolant' | 'pump';
 export const SENSOR_ROLES: SensorRole[] = ['cpuTemp', 'cpuLoad', 'gpuTemp', 'gpuLoad', 'coolant', 'pump'];
 export type SensorMap = Record<SensorRole, string | null>;
-export interface DisplayConfig { version: number; slidesVersion: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap }
+/** A theme's background image (served from /media/backgrounds/<file>) and how it's shown. */
+export interface Background { file: string; brightness: number; blur: number }
+export type Backgrounds = Record<Theme, Background | null>;
+export const BG_DEFAULTS = { brightness: 0.15, blur: 6 } as const;
+export const BG_LIMITS = { brightness: [0.05, 0.4], blur: [0, 24] } as const;
+export interface DisplayConfig { version: number; slidesVersion: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap; backgrounds: Backgrounds }
 export interface SensorInfo {
   id: string; device: string; name: string; type: string; kind: string; units: string; value: string;
 }
@@ -115,4 +120,16 @@ export function normalizePrefs(raw: unknown): Prefs {
     clock24h: p.clock24h === true,
     theme: isTheme(p.theme) ? p.theme : DEFAULT_THEME,   // configs saved before themes have none
   };
+}
+
+/** Backgrounds from any version: every theme present, null when unset or malformed (older configs have none). */
+export function normalizeBackgrounds(raw: unknown): Backgrounds {
+  const r = isObj(raw) ? raw : {};
+  const out = {} as Backgrounds;
+  for (const { id } of THEMES) {
+    const b = r[id];
+    out[id] = isObj(b) && isStr(b.file) && b.file !== '' && isNum(b.brightness) && isNum(b.blur)
+      ? { file: b.file, brightness: b.brightness, blur: b.blur } : null;
+  }
+  return out;
 }

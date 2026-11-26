@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openStore, StoreConflict, StoreError } from './store.ts';
+import { openStore, StoreConflict, StoreError, StoreMissing } from './store.ts';
 import { emptySensorMap, recommend } from '../shared/sensor-roles.ts';
 import type { SlideInstance } from '../shared/protocol.ts';
 
@@ -244,5 +244,66 @@ test('theme: patch, persist across reopen, reject unknown', () => {
   s.close();
   const again = openStore(db);
   assert.equal(again.getConfig().prefs.theme, 'signal');
+  again.close();
+});
+
+// ---- backgrounds ----
+test('backgrounds: none by default', () => {
+  const s = openStore(tmpDb());
+  assert.deepEqual(s.getConfig().backgrounds, { instrument: null, signal: null });
+  s.close();
+});
+
+test('backgrounds: setting a file uses the defaults, bumps version but not slidesVersion', () => {
+  const s = openStore(tmpDb());
+  const before = s.getConfig();
+  const r = s.setBackgroundFile('signal', 'signal-aaaaaaaaaaaa.jpg');
+  assert.deepEqual(r.config.backgrounds.signal, { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.15, blur: 6 });
+  assert.equal(r.previous, null);
+  assert.equal(r.config.version, before.version + 1);
+  assert.equal(r.config.slidesVersion, before.slidesVersion);
+  s.close();
+});
+
+test('backgrounds: a new file keeps the sliders and returns the old file', () => {
+  const s = openStore(tmpDb());
+  s.setBackgroundFile('signal', 'signal-aaaaaaaaaaaa.jpg');
+  s.patchBackground('signal', { brightness: 0.3 });
+  const r = s.setBackgroundFile('signal', 'signal-bbbbbbbbbbbb.jpg');
+  assert.equal(r.previous, 'signal-aaaaaaaaaaaa.jpg');
+  assert.deepEqual(r.config.backgrounds.signal, { file: 'signal-bbbbbbbbbbbb.jpg', brightness: 0.3, blur: 6 });
+  s.close();
+});
+
+test('backgrounds: out-of-range or non-numeric slider values are rejected and nothing changes', () => {
+  const s = openStore(tmpDb());
+  s.setBackgroundFile('signal', 'signal-aaaaaaaaaaaa.jpg');
+  for (const bad of [{ brightness: 0.5 }, { brightness: 0.04 }, { blur: 25 }, { blur: 2.5 }, { blur: -1 }, { brightness: 'x' }]) {
+    assert.throws(() => s.patchBackground('signal', bad as never), StoreError, JSON.stringify(bad));
+  }
+  assert.deepEqual(s.getConfig().backgrounds.signal, { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.15, blur: 6 });
+  assert.deepEqual(s.patchBackground('signal', { brightness: 0.4, blur: 0 }).backgrounds.signal, { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.4, blur: 0 });
+  s.close();
+});
+
+test('backgrounds: sliders on a theme with no image throw StoreMissing', () => {
+  const s = openStore(tmpDb());
+  assert.throws(() => s.patchBackground('instrument', { blur: 3 }), StoreMissing);
+  s.close();
+});
+
+test('backgrounds: clear returns the old file; values survive a reopen', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  s.setBackgroundFile('signal', 'signal-aaaaaaaaaaaa.jpg');
+  s.setBackgroundFile('instrument', 'instrument-cccccccccccc.jpg');
+  s.patchBackground('instrument', { blur: 12 });
+  const r = s.clearBackground('signal');
+  assert.equal(r.previous, 'signal-aaaaaaaaaaaa.jpg');
+  assert.equal(r.config.backgrounds.signal, null);
+  assert.equal(s.clearBackground('signal').previous, null);
+  s.close();
+  const again = openStore(db);
+  assert.deepEqual(again.getConfig().backgrounds, { instrument: { file: 'instrument-cccccccccccc.jpg', brightness: 0.15, blur: 12 }, signal: null });
   again.close();
 });

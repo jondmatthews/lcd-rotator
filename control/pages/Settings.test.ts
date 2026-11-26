@@ -24,7 +24,7 @@ async function mount(prefs: Prefs) {
   win.document.body.appendChild(root);
   const calls: unknown[] = [];
   const state: State = {
-    config: { version: 1, slidesVersion: 1, slides: [], prefs, sensorMap: {} as State['config']['sensorMap'] },
+    config: { version: 1, slidesVersion: 1, slides: [], prefs, sensorMap: {} as State['config']['sensorMap'], backgrounds: { instrument: null, signal: null } },
     clients: [], current: null, displayVersion: null,
   };
   const fake = {

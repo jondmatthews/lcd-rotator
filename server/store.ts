@@ -1,13 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { normalizePrefs, SENSOR_ROLES, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
+import {
+  BG_DEFAULTS, BG_LIMITS, normalizeBackgrounds, normalizePrefs, SENSOR_ROLES,
+  type Background, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance,
+} from '../shared/protocol.ts';
 import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
-import { DEFAULT_THEME, isTheme, THEMES } from '../shared/themes.ts';
+import { DEFAULT_THEME, isTheme, THEMES, type Theme } from '../shared/themes.ts';
 
 export class StoreError extends Error {}
 /** A save based on an older config version (someone else saved in between). */
 export class StoreConflict extends StoreError {}
+/** The thing to change doesn't exist (e.g. sliders for a theme with no background image). */
+export class StoreMissing extends StoreError {}
 
 /** map = what the LCD uses (effective); chosen = Jon's explicit picks (null = use the recommendation). */
 export interface SensorState { map: SensorMap; chosen: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
@@ -19,6 +24,12 @@ export interface Store {
   getSensorState(): SensorState;
   setSensorMap(patch: Partial<SensorMap>): DisplayConfig;
   setHiddenDevices(devices: string[]): void;
+  /** Point a theme at a new image file (keeps its sliders, or the defaults). Returns the file it replaced. */
+  setBackgroundFile(theme: Theme, file: string): { config: DisplayConfig; previous: string | null };
+  /** Change a theme's brightness/blur. StoreError when out of range, StoreMissing when it has no image. */
+  patchBackground(theme: Theme, p: { brightness?: number; blur?: number }): DisplayConfig;
+  /** Remove a theme's image. Returns the file it pointed at. */
+  clearBackground(theme: Theme): { config: DisplayConfig; previous: string | null };
   /** Persist a catalog reported by the real LCD (also becomes the live catalog). */
   saveCatalog(catalog: SensorInfo[]): void;
   /** Use a catalog for this session only (a desktop dev display before any LCD has reported). */
@@ -134,8 +145,13 @@ export function openStore(dbPath: string): Store {
       prefs: normalizePrefs(json<unknown>('prefs', SEED_PREFS)),
       slidesVersion: Number(meta('slidesVersion')),
       sensorMap: effectiveMap(chosen(), catalogNow()),
+      backgrounds: normalizeBackgrounds(json<unknown>('backgrounds', {})),
     };
   }
+  const putBackgrounds = (theme: Theme, bg: Background | null) => {
+    putMeta.run('backgrounds', JSON.stringify({ ...normalizeBackgrounds(json<unknown>('backgrounds', {})), [theme]: bg }));
+    bump();
+  };
 
   return {
     getConfig,
@@ -176,6 +192,34 @@ export function openStore(dbPath: string): Store {
       liveCatalog = catalog;
     },
     hasSavedCatalog: () => json<SensorInfo[]>('catalog', []).length > 0,
+    setBackgroundFile(theme, file) {
+      const previous = getConfig().backgrounds[theme];
+      const next: Background = { brightness: BG_DEFAULTS.brightness, blur: BG_DEFAULTS.blur, ...previous, file };
+      tx(() => putBackgrounds(theme, next));
+      return { config: getConfig(), previous: previous?.file ?? null };
+    },
+    patchBackground(theme, p) {
+      const current = getConfig().backgrounds[theme];
+      if (!current) throw new StoreMissing(`theme "${theme}" has no background image`);
+      const next = { ...current };
+      if (p.brightness !== undefined) {
+        const [lo, hi] = BG_LIMITS.brightness;
+        if (typeof p.brightness !== 'number' || !(p.brightness >= lo && p.brightness <= hi)) throw new StoreError(`brightness must be a number from ${lo} to ${hi}`);
+        next.brightness = p.brightness;
+      }
+      if (p.blur !== undefined) {
+        const [lo, hi] = BG_LIMITS.blur;
+        if (typeof p.blur !== 'number' || !Number.isInteger(p.blur) || p.blur < lo || p.blur > hi) throw new StoreError(`blur must be a whole number from ${lo} to ${hi}`);
+        next.blur = p.blur;
+      }
+      tx(() => putBackgrounds(theme, next));
+      return getConfig();
+    },
+    clearBackground(theme) {
+      const previous = getConfig().backgrounds[theme];
+      if (previous) tx(() => putBackgrounds(theme, null));
+      return { config: getConfig(), previous: previous?.file ?? null };
+    },
     patchPrefs(p) {
       // A legacy {units} patch (older control page) sets both.
       const legacy = (p as { units?: unknown }).units;
