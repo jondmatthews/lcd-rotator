@@ -13,6 +13,7 @@ import type { BundleSource } from './bundle.ts';
 import type { SlideServerPart } from './slide-servers.ts';
 import { emptySensorMap, recommend } from '../shared/sensor-roles.ts';
 import type { ServerMessage } from '../shared/protocol.ts';
+import { BG_FILE_RE, ImageError } from './backgrounds.ts';
 
 let cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const c of cleanup.reverse()) await c(); cleanup = []; });
@@ -23,7 +24,7 @@ function fakeBundle(initial: { version: string; code: string } | null): BundleSo
   return { current: () => cur, onChange: (cb) => { cbs.push(cb); }, close() {}, set(b) { cur = b; cbs.forEach((c) => c()); } };
 }
 
-interface SetupOpts { slideServers?: Map<string, SlideServerPart>; fetchImpl?: typeof fetch }
+interface SetupOpts { slideServers?: Map<string, SlideServerPart>; fetchImpl?: typeof fetch; normalizeImage?: (b: Buffer) => Promise<Buffer> }
 async function setup(bundle = fakeBundle(null), opts: SetupOpts = {}): Promise<{ base: string; store: Store; tmp: string }> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-http-'));
   fs.mkdirSync(path.join(tmp, 'control-dist'));
@@ -38,7 +39,7 @@ async function setup(bundle = fakeBundle(null), opts: SetupOpts = {}): Promise<{
   };
   const store = openStore(path.join(tmp, 'r.db'));
   const hub = createHub({ store });
-  const server = createServer({ config, store, hub, bundle, slideServers: opts.slideServers ?? new Map(), fetchImpl: opts.fetchImpl });
+  const server = createServer({ config, store, hub, bundle, slideServers: opts.slideServers ?? new Map(), fetchImpl: opts.fetchImpl, normalizeImage: opts.normalizeImage });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   cleanup.push(async () => { hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); store.close(); });
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, store, tmp };
@@ -304,4 +305,99 @@ test('a prefs change between loading and saving slides is not a conflict', async
   const s = { id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} };
   const r = await fetch(base + '/api/slides', json({ version: config.slidesVersion, slides: [s] }));
   assert.equal(r.status, 200);
+});
+
+// ---- backgrounds ----
+const JPEG_MAGIC = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+const PNG = (tail: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(tail)]);
+const fakeNormalize = async (b: Buffer) => Buffer.concat([JPEG_MAGIC, b.subarray(8, 16)]);
+const putImage = (base: string, theme: string, body: Buffer) =>
+  fetch(`${base}/api/backgrounds/${theme}`, { method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: new Uint8Array(body) });
+const bgDir = (tmp: string) => path.join(tmp, 'backgrounds');
+
+test('PUT /api/backgrounds/:theme stores a normalised image and serves it immutably', async () => {
+  const { base, tmp } = await setup(undefined, { normalizeImage: fakeNormalize });
+  const r = await putImage(base, 'signal', PNG('photo-one'));
+  assert.equal(r.status, 200);
+  const bg = (await r.json()).config.backgrounds.signal;
+  assert.match(bg.file, BG_FILE_RE);
+  assert.deepEqual({ brightness: bg.brightness, blur: bg.blur }, { brightness: 0.15, blur: 6 });
+  assert.ok(fs.existsSync(path.join(bgDir(tmp), bg.file)));
+  const img = await fetch(`${base}/media/backgrounds/${bg.file}`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal(img.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), await fakeNormalize(PNG('photo-one')));
+});
+
+test('replacing a background deletes the old file', async () => {
+  const { base, tmp } = await setup(undefined, { normalizeImage: fakeNormalize });
+  const first = (await (await putImage(base, 'signal', PNG('photo-one'))).json()).config.backgrounds.signal.file;
+  const second = (await (await putImage(base, 'signal', PNG('photo-two'))).json()).config.backgrounds.signal.file;
+  assert.notEqual(first, second);
+  assert.ok(!fs.existsSync(path.join(bgDir(tmp), first)));
+  assert.ok(fs.existsSync(path.join(bgDir(tmp), second)));
+});
+
+test('background uploads: 415 not an image, 413 too big, 404 unknown theme', async () => {
+  const { base } = await setup(undefined, { normalizeImage: fakeNormalize });
+  assert.equal((await putImage(base, 'signal', Buffer.from('hello'))).status, 415);
+  assert.equal((await putImage(base, 'signal', Buffer.concat([PNG(''), Buffer.alloc(15 * 1024 * 1024 + 1 - 8)]))).status, 413);
+  assert.equal((await putImage(base, 'neon', PNG('x'))).status, 404);
+});
+
+test('a background that fails to process is a 422 and the previous image stays', async () => {
+  let fail = false;
+  const { base, tmp, store } = await setup(undefined, { normalizeImage: async (b) => { if (fail) throw new ImageError('bad pixels'); return fakeNormalize(b); } });
+  const first = (await (await putImage(base, 'signal', PNG('photo-one'))).json()).config.backgrounds.signal.file;
+  fail = true;
+  const r = await putImage(base, 'signal', PNG('photo-two'));
+  assert.equal(r.status, 422);
+  assert.match((await r.json()).error, /bad pixels/);
+  assert.equal(store.getConfig().backgrounds.signal?.file, first);
+  assert.deepEqual(fs.readdirSync(bgDir(tmp)), [first]);
+});
+
+test('PATCH /api/backgrounds/:theme validates; 404 when the theme has no image', async () => {
+  const { base } = await setup(undefined, { normalizeImage: fakeNormalize });
+  await putImage(base, 'signal', PNG('photo-one'));
+  const patch = (theme: string, body: unknown) => fetch(`${base}/api/backgrounds/${theme}`, { ...json(body), method: 'PATCH' });
+  const ok = await patch('signal', { brightness: 0.25 });
+  assert.equal(ok.status, 200);
+  assert.equal((await ok.json()).config.backgrounds.signal.brightness, 0.25);
+  assert.equal((await patch('signal', { brightness: 0.9 })).status, 400);
+  assert.equal((await patch('instrument', { blur: 3 })).status, 404);
+});
+
+test('DELETE /api/backgrounds/:theme clears it and removes the file', async () => {
+  const { base, tmp } = await setup(undefined, { normalizeImage: fakeNormalize });
+  const file = (await (await putImage(base, 'signal', PNG('photo-one'))).json()).config.backgrounds.signal.file;
+  const r = await fetch(`${base}/api/backgrounds/signal`, { method: 'DELETE' });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).config.backgrounds.signal, null);
+  assert.ok(!fs.existsSync(path.join(bgDir(tmp), file)));
+});
+
+test('/media/backgrounds only serves well-formed names that exist', async () => {
+  const { base, tmp } = await setup(undefined, { normalizeImage: fakeNormalize });
+  for (const p of ['..%2Fr.db', '..%2F..%2Fr.db', 'signal-XYZ.jpg', 'signal-aaaaaaaaaaaa.jpg', '']) {
+    assert.equal((await fetch(`${base}/media/backgrounds/${p}`)).status, 404, p);
+  }
+  assert.ok(fs.existsSync(path.join(tmp, 'r.db')));
+});
+
+test('a background upload is broadcast to connected displays', async () => {
+  const { base } = await setup(undefined, { normalizeImage: fakeNormalize });
+  const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  await new Promise((r) => ws.once('open', r));
+  cleanup.push(async () => { ws.close(); });
+  const configs: ServerMessage[] = [];
+  ws.on('message', (d) => configs.push(JSON.parse(String(d))));
+  ws.send(JSON.stringify({ t: 'hello', role: 'device', displayVersion: 'v', loaderVersion: '1', bootPath: 'live', viewport: [1256, 696], deviceId: null }));
+  await putImage(base, 'signal', PNG('photo-one'));
+  const end = Date.now() + 2000;
+  while (!configs.some((m) => m.t === 'config' && m.config.backgrounds?.signal)) {
+    if (Date.now() > end) throw new Error('no config broadcast');
+    await new Promise((res) => setTimeout(res, 10));
+  }
 });
