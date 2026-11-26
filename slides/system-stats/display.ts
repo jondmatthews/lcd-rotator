@@ -60,7 +60,8 @@ const CSS = `
                                  border: 2px solid var(--rule); border-top: 4px solid var(--warm); padding: 0 44px; }
 [data-theme="signal"] .ss-stat { display: flex; align-items: baseline; gap: 22px; }
 [data-theme="signal"] .ss-stat .ss-label { font-size: 28px; color: var(--warm); }
-[data-theme="signal"] .ss-coolant .ss-value, [data-theme="signal"] .ss-pump .ss-value { display: inline; font-size: 64px; letter-spacing: 0; text-shadow: none; }
+[data-theme="signal"] .ss-coolant .ss-value, [data-theme="signal"] .ss-pump .ss-value { display: inline; font-size: 64px; letter-spacing: 0; text-shadow: none;
+                                                                            position: relative; top: 4px; }   /* breathing room under the orange rule */
 [data-theme="signal"] .ss [data-missing] .ss-value { color: var(--tick-major); text-shadow: none; }   /* dim, no glow */
 [data-theme="signal"] .ss-unit { font-size: 28px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; margin-left: 0; }
 `;
