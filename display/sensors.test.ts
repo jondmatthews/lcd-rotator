@@ -54,13 +54,19 @@ test('a method that never answers yields "" after the timeout and list() still r
   assert.equal(list[0]!.name, coolant.name);
 });
 
-test('getAllSensorIds never answering yields an empty list', async () => {
+test('getAllSensorIds never answering: retried once with string ids, then an empty list', async () => {
   const sched = new FakeScheduler();
   const { plugin } = fakePlugin({ c1: coolant }, 'array', ['getAllSensorIds']);
+  const reqs: unknown[] = [];
+  const orig = plugin.getAllSensorIds;
+  plugin.getAllSensorIds = (req) => { reqs.push(req); orig(req); };
   const p = pluginSensorSource(plugin, sched, 4000).list();
   await flush();
   sched.advance(4000);
+  await flush();
+  sched.advance(4000);
   assert.deepEqual(await p, []);
+  assert.deepEqual(reqs.map((r) => typeof r), ['number', 'string']);
 });
 
 test('subscribe receives sensorValueChanged and value() tracks the latest', () => {
@@ -123,4 +129,22 @@ test('waitForSensorPlugin returns a present plugin at the timeout even without t
   win.plugins = { Sensorsdataprovider: plugin };
   sched.advance(10_000);
   assert.equal(await p, plugin);
+});
+
+test('works with a plugin that only answers numeric request ids', async () => {
+  const sched = new FakeScheduler();
+  const { plugin } = fakePlugin({ c1: coolant });
+  // Wrap: the real plugin may coerce request ids to integers; a string like "r1" then never matches.
+  let respond: (id: unknown, v: unknown) => void = () => {};
+  const inner = plugin.asyncResponse.connect;
+  inner((id, v) => respond(id, v));
+  const numericOnly: SensorPlugin = {
+    ...plugin,
+    asyncResponse: { connect: (cb) => { respond = (id, v) => { const n = Number(id); if (Number.isInteger(n) && String(n) === String(id)) cb(id as string, v); }; } },
+  };
+  const p = pluginSensorSource(numericOnly, sched, 4000).list();
+  for (let i = 0; i < 3; i++) { await flush(); sched.advance(4000); }
+  const list = await p;
+  assert.equal(list.length, 1);
+  assert.equal(list[0]!.name, coolant.name);
 });

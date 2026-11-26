@@ -8,6 +8,7 @@ interface Entry {
   inst: SlideInstance;
   section: HTMLElement;
   slide: MountedSlide | null;   // null when the type is unknown or mount threw
+  failure: { reason: string; err?: unknown } | null;
   settingsKey: string;
 }
 
@@ -28,6 +29,8 @@ export class Stage {
   private shown: string | null | undefined = undefined;  // undefined = nothing yet; null = the "nothing" card
   private nothing: HTMLElement;
   private nothingTimer: number | undefined;
+  private broken = new Set<string>();     // slides known not to show (mount failed or show threw)
+  private reported = new Set<string>();   // slides already logged as broken for the current config
 
   constructor(opts: StageOpts) {
     this.opts = opts;
@@ -51,6 +54,7 @@ export class Stage {
     const prefsChanged = prefsKey !== this.prefsKey;
     this.prefsKey = prefsKey;
     const wanted = new Set(instances.map((i) => i.id));
+    this.reported.clear();
 
     for (const [id, e] of this.entries) {
       const next = instances.find((i) => i.id === id);
@@ -60,7 +64,10 @@ export class Stage {
       const e = this.entries.get(inst.id);
       if (!e) { this.mount(inst, prefs); continue; }
       const settingsKey = JSON.stringify(inst.settings);
-      if (e.slide && (settingsKey !== e.settingsKey || prefsChanged)) {
+      const changed = settingsKey !== e.settingsKey || prefsChanged;
+      if (changed && !e.slide) { this.unmount(inst.id); this.mount(inst, prefs); continue; }   // retry a failed mount
+      if (changed && e.slide) {
+        this.broken.delete(inst.id);
         this.guard(inst.id, 'update', () => e.slide!.update(inst.settings, prefs));
       }
       e.inst = inst;
@@ -80,16 +87,35 @@ export class Stage {
       return true;
     }
     const e = this.entries.get(id);
-    if (!e || !e.slide) {
-      this.opts.log.error(`slide "${id}" cannot be shown (${e ? `type "${e.inst.type}" failed to mount` : 'not mounted'})`);
-      return false;
-    }
+    if (!e || !e.slide) return this.fail(id, e?.failure ?? { reason: 'not mounted' });
+    let err: unknown;
+    try { e.slide.show(); } catch (x) { err = x; }
+    if (err !== undefined) return this.fail(id, { reason: 'threw in show', err });
     if (this.shown !== id) this.deactivateCurrent();
-    if (!this.guard(id, 'show', () => e.slide!.show())) return false;
     e.section.classList.add('active');
     this.shown = id;
     this.opts.setFps(e.slide.fps ?? DEFAULT_FPS);
     return true;
+  }
+
+  /** true when every slide in the current config is known to be unshowable */
+  allFailed(): boolean {
+    return this.entries.size > 0 && [...this.entries.keys()].every((id) => this.broken.has(id));
+  }
+
+  // A slide that can't be shown is logged once per config. The screen keeps a working slide if one is
+  // up; otherwise it falls back to the "nothing" card so it is never blank.
+  private fail(id: string, failure: { reason: string; err?: unknown }): false {
+    this.broken.add(id);
+    if (!this.reported.has(id)) {
+      this.reported.add(id);
+      const type = this.entries.get(id)?.inst.type;
+      this.opts.log.error(`slide "${id}"${type ? ` (type "${type}")` : ''} cannot be shown: ${failure.reason}`, failure.err);
+    }
+    const cur = typeof this.shown === 'string' ? this.entries.get(this.shown) : undefined;
+    const working = cur?.slide && !this.broken.has(cur.inst.id);
+    if (!working && this.shown !== null) this.show(null);
+    return false;
   }
 
   selfTimed(id: string): boolean {
@@ -102,11 +128,17 @@ export class Stage {
     section.dataset.slideId = inst.id;
     section.dataset.slideType = inst.type;
     this.opts.root.appendChild(section);
-    const entry: Entry = { inst, section, slide: null, settingsKey: JSON.stringify(inst.settings) };
+    const entry: Entry = { inst, section, slide: null, failure: null, settingsKey: JSON.stringify(inst.settings) };
     this.entries.set(inst.id, entry);
+    this.broken.delete(inst.id);
     const mod = this.opts.registry.get(inst.type);
-    if (!mod) { this.opts.log.error(`slide "${inst.id}": unknown slide type "${inst.type}"`); return; }
-    this.guard(inst.id, 'mount', () => { entry.slide = mod.mount(section, this.opts.makeContext(inst, prefs)); });
+    if (!mod) { entry.failure = { reason: `unknown slide type "${inst.type}"` }; this.broken.add(inst.id); return; }
+    try {
+      entry.slide = mod.mount(section, this.opts.makeContext(inst, prefs));
+    } catch (err) {
+      entry.failure = { reason: 'threw in mount', err };
+      this.broken.add(inst.id);
+    }
   }
 
   private unmount(id: string): void {
@@ -116,6 +148,7 @@ export class Stage {
     this.guard(id, 'destroy', () => e.slide?.destroy());
     e.section.remove();
     this.entries.delete(id);
+    this.broken.delete(id);
   }
 
   private deactivateCurrent(): void {

@@ -52,6 +52,9 @@ function makeValueStore() {
 export function pluginSensorSource(plugin: SensorPlugin, sched: Scheduler, timeoutMs = 4000): SensorSource {
   const pending = new Map<string, (v: unknown) => void>();
   let seq = 0;
+  // iCUE may coerce request ids to integers, so start with plain numbers; if the very first call goes
+  // unanswered, switch to string ids ("r1") for the rest of the session.
+  let stringIds = false;
   const store = makeValueStore();
 
   plugin.asyncResponse.connect((id, value) => {
@@ -62,12 +65,12 @@ export function pluginSensorSource(plugin: SensorPlugin, sched: Scheduler, timeo
 
   // Resolves with the plugin's answer, or undefined when it never answers.
   function call(method: keyof SensorPlugin, ...args: string[]): Promise<unknown> {
-    const req = `r${++seq}`;
+    const req = stringIds ? `r${++seq}` : String(++seq);
     return new Promise((resolve) => {
       const timer = sched.setTimeout(() => { pending.delete(req); resolve(undefined); }, timeoutMs);
       pending.set(req, (v) => { sched.clearTimeout(timer); resolve(v); });
       try {
-        (plugin[method] as (...a: string[]) => void)(req, ...args);
+        (plugin[method] as (...a: unknown[]) => void)(stringIds ? req : Number(req), ...args);
       } catch {
         sched.clearTimeout(timer);
         pending.delete(req);
@@ -79,7 +82,9 @@ export function pluginSensorSource(plugin: SensorPlugin, sched: Scheduler, timeo
 
   return {
     async list() {
-      const ids = normalizeIds(await call('getAllSensorIds'));
+      let raw = await call('getAllSensorIds');
+      if (raw === undefined && !stringIds) { stringIds = true; raw = await call('getAllSensorIds'); }
+      const ids = normalizeIds(raw);
       return Promise.all(ids.map(async (id) => {
         const [name, device, type, kind, units, value] = await Promise.all([
           call('getSensorName', id), call('getSensorDeviceName', id), call('getSensorType', id),

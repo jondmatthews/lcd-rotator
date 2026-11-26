@@ -75,3 +75,34 @@ test('test-card fps follows its setting', () => {
   assert.equal(slide.fps, 20);
   slide.destroy(); win.close();
 });
+
+function testCardHarness(settings: Record<string, unknown>) {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  const pending = new Set<number>();
+  let seq = 0;
+  (win as any).requestAnimationFrame = () => { seq++; pending.add(seq); return seq; };
+  (win as any).cancelAnimationFrame = (id: number) => { pending.delete(id); };
+  const ctx = { settings, prefs: { units: 'C', clock24h: false }, now: () => 0 } as unknown as SlideContext;
+  const slide = registry.get('test-card')!.mount(root, ctx);
+  return { win, slide, pending, ctx };
+}
+
+test('test-card: showing again does not start a second animation loop', () => {
+  const { win, slide, pending } = testCardHarness({ fps: 30 });
+  slide.show(); slide.show(); slide.show();
+  assert.equal(pending.size, 1);
+  slide.hide();
+  assert.equal(pending.size, 0);
+  slide.destroy(); win.close();
+});
+
+test('test-card: fps is clamped to its declared 5..60', () => {
+  for (const [given, want] of [[0, 5], [-3, 5], [999, 60], [30, 30]] as const) {
+    const { win, slide, ctx } = testCardHarness({ fps: given });
+    assert.equal(slide.fps, want, `mount fps ${given}`);
+    slide.update({ fps: given }, ctx.prefs);
+    assert.equal(slide.fps, want, `update fps ${given}`);
+    slide.destroy(); win.close();
+  }
+});

@@ -78,3 +78,10 @@ test('patchPrefs rejects invalid units', () => {
   assert.equal(s.getConfig().prefs.units, 'C');
   s.close();
 });
+
+test('rejects durationSec above one day', () => {
+  const s = openStore(tmpDb());
+  assert.throws(() => s.setSlides([slide('a', { durationSec: 86_401 })]), StoreError);
+  assert.doesNotThrow(() => s.setSlides([slide('a', { durationSec: 86_400 })]));
+  s.close();
+});

@@ -55,3 +55,8 @@ test('parseCommand rejects unknown name', () => {
 test('parseCommand strips extra fields from simple commands', () => {
   assert.deepEqual(parseCommand({ name: 'pause', junk: 1 }), { name: 'pause' });
 });
+
+test('parseCommand rejects interrupt holdSec above one hour', () => {
+  assert.equal(parseCommand({ name: 'interrupt', slideId: 'a', holdSec: 3601 }), null);
+  assert.ok(parseCommand({ name: 'interrupt', slideId: 'a', holdSec: 3600 }));
+});

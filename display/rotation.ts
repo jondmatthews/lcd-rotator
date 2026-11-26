@@ -8,6 +8,7 @@ export interface Scheduler {
 }
 export interface RotationSlide { id: string; durationMs: number; selfTimed: boolean }
 export const SELF_TIMED_CAP_MS = 600_000;
+const MAX_TIMER_MS = 2 ** 31 - 1;   // browsers fire longer setTimeout delays immediately
 
 export class Rotation {
   private sched: Scheduler;
@@ -38,9 +39,24 @@ export class Rotation {
     this.slides = slides.slice();
     if (!this.started) { this.index = slides.length ? 0 : -1; return; }
 
+    if (this.interruptId !== null) {
+      const findReturn = () => (this.returnTo === null ? -1 : this.slides.findIndex((s) => s.id === this.returnTo));
+      if (this.slides.some((s) => s.id === this.interruptId)) {
+        // Still holding: just keep the return position valid. Never switch the screen mid-hold.
+        const i = findReturn();
+        this.index = i >= 0 ? i : Math.min(Math.max(this.index, 0), this.slides.length - 1);
+        return;
+      }
+      // The interrupt's slide is gone: return right away instead of holding a blank screen.
+      const i = findReturn();
+      this.endInterrupt();
+      if (!this.slides.length) { this.showIndex(-1); return; }
+      this.showIndex(i >= 0 ? i : Math.min(Math.max(this.index, 0), this.slides.length - 1));
+      return;
+    }
+
     const keep = cur === null ? -1 : this.slides.findIndex((s) => s.id === cur);
     if (keep >= 0) { this.index = keep; return; }   // current survives: leave its timer alone
-    if (this.interruptId !== null && !this.slides.some((s) => s.id === this.interruptId)) this.endInterrupt();
     if (!this.slides.length) { this.showIndex(-1); return; }
     this.showIndex(Math.min(Math.max(this.index, 0), this.slides.length - 1));
   }
@@ -84,7 +100,7 @@ export class Rotation {
       this.endInterrupt();
       const i = back === null ? -1 : this.slides.findIndex((s) => s.id === back);
       this.showIndex(i >= 0 ? i : Math.min(Math.max(this.index, 0), this.slides.length - 1));
-    }, holdMs);
+    }, Math.min(holdMs, MAX_TIMER_MS));
   }
 
   done(id: string): void {
@@ -117,7 +133,7 @@ export class Rotation {
     this.clearTimer();
     const s = this.slides[this.index];
     if (!s || this.isPaused) return;
-    const ms = s.selfTimed ? SELF_TIMED_CAP_MS : s.durationMs;
+    const ms = Math.min(s.selfTimed ? SELF_TIMED_CAP_MS : s.durationMs, MAX_TIMER_MS);
     this.timer = this.sched.setTimeout(() => { this.timer = null; this.step(1); }, ms);
   }
 

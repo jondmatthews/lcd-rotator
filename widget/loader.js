@@ -11,7 +11,7 @@
 (function () {
   'use strict';
 
-  var LOADER_VERSION = '1';
+  var LOADER_VERSION = '2';
   var BUNDLE_KEY = 'rotator.bundle';
   var DEFAULT_SERVER = '__SERVER_URL__';
   var FETCH_TIMEOUT_MS = 5000;
@@ -19,6 +19,7 @@
 
   var query = new URLSearchParams(location.search);
   var retryMs = Number(query.get('retry')) || 30000;
+  var readyWaitMs = Number(query.get('readyWait')) || 10000;
   var started = false;
   var retryTimer = null;
   var clockTimer = null;
@@ -45,6 +46,7 @@
 
   function runInline(code) {
     window.__rotatorBooted = false;
+    window.__rotatorReady = false;
     var s = document.createElement('script');
     s.textContent = code;
     document.body.appendChild(s);
@@ -73,12 +75,27 @@
       .then(function (code) {
         setBoot('live', manifest.version);
         if (runInline(code)) {
-          try { localStorage.setItem(BUNDLE_KEY, JSON.stringify({ version: manifest.version, code: code })); } catch (e) { /* quota */ }
+          cacheWhenReady(manifest.version, code);
           return true;
         }
         setBoot('script-src', manifest.version);
         return runSrc(base + manifest.url);
       });
+  }
+
+  // Only a bundle that actually rendered becomes last-known-good; one that boots and then throws
+  // must not overwrite the copy we'd fall back to.
+  function cacheWhenReady(version, code) {
+    var waited = 0;
+    var poll = setInterval(function () {
+      waited += 100;
+      if (window.__rotatorReady === true) {
+        clearInterval(poll);
+        try { localStorage.setItem(BUNDLE_KEY, JSON.stringify({ version: version, code: code })); } catch (e) { /* quota */ }
+      } else if (waited >= readyWaitMs) {
+        clearInterval(poll);
+      }
+    }, 100);
   }
 
   function tryCached() {

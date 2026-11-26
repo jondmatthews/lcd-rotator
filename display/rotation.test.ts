@@ -198,3 +198,25 @@ test('list becoming empty while running shows null and stops', () => {
   r.setSlides([fixed('b')]);
   assert.deepEqual(shown, ['a', null, 'b']);
 });
+
+test('durations beyond the browser timer limit are clamped, not fired immediately', () => {
+  const { sched, shown, r } = make([fixed('a', 3_000_000_000), fixed('b')]);
+  r.start();
+  sched.advance(1000);
+  assert.deepEqual(shown, ['a']);
+  sched.advance(2 ** 31 - 1 - 1000 - 1);
+  assert.deepEqual(shown, ['a'], 'not yet at the clamp');
+  sched.advance(1);
+  assert.deepEqual(shown, ['a', 'b'], 'fires at 2^31-1 ms');
+});
+
+test('interrupt target removed during the hold returns to the slide right away', () => {
+  const { sched, shown, r } = make([fixed('a', 1000), fixed('alert')]);
+  r.start();
+  r.interrupt('alert', 60_000);
+  r.setSlides([fixed('a', 1000)]);
+  assert.deepEqual(shown, ['a', 'alert', 'a']);
+  assert.equal(r.current, 'a');
+  sched.advance(60_000);
+  assert.equal(shown.filter((x) => x === 'alert').length, 1);
+});

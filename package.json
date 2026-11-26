@@ -7,7 +7,7 @@
     "node": ">=26"
   },
   "scripts": {
-    "test": "node --test \"shared/**/*.test.ts\" \"server/**/*.test.ts\" \"display/**/*.test.ts\" \"slides/**/*.test.ts\"",
+    "test": "node --test \"shared/**/*.test.ts\" \"server/**/*.test.ts\" \"display/**/*.test.ts\" \"slides/**/*.test.ts\" \"widget/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "gen:slides": "node scripts/gen-slides.mjs",
     "build:display": "npm run gen:slides && node scripts/build-display.mjs",

@@ -146,3 +146,45 @@ test('type change for the same id remounts', () => {
   stage.sync([inst('a', 'fast')], prefs);
   assert.deepEqual(calls, ['mount:ok', 'destroy:ok', 'mount:fast']);
 });
+
+const nothingActive = (root: HTMLElement) => (root.querySelector('#nothing') as HTMLElement).classList.contains('active');
+
+test('current removed and its replacement fails: nothing card shows, never a blank screen', () => {
+  const { root, stage } = harness();
+  stage.sync([inst('a')], prefs);
+  stage.show('a');
+  stage.sync([inst('b', 'nope')], prefs);
+  assert.equal(stage.show('b'), false);
+  assert.ok(nothingActive(root));
+});
+
+test('all slides fail: nothing card is active and allFailed() is true', () => {
+  const { root, stage } = harness();
+  stage.sync([inst('x', 'bad-mount'), inst('y', 'bad-show'), inst('z', 'nope')], prefs);
+  assert.equal(stage.allFailed(), false, 'bad-show is not known broken until shown');
+  for (const id of ['x', 'y', 'z']) stage.show(id);
+  assert.equal(stage.allFailed(), true);
+  assert.ok(nothingActive(root));
+  assert.equal(root.querySelectorAll('section.slide.active').length, 0);
+});
+
+test('a failing slide keeps the working slide on screen', () => {
+  const { root, stage } = harness();
+  stage.sync([inst('a'), inst('x', 'nope')], prefs);
+  stage.show('a');
+  assert.equal(stage.show('x'), false);
+  const active = [...root.querySelectorAll('section.active')].map((s) => (s as HTMLElement).dataset.slideId);
+  assert.deepEqual(active, ['a']);
+  assert.equal(stage.allFailed(), false);
+});
+
+test('a broken slide is logged once per config, not on every show', () => {
+  const { stage, errors } = harness();
+  stage.sync([inst('x', 'nope'), inst('a')], prefs);
+  const before = errors.length;
+  for (let i = 0; i < 5; i++) stage.show('x');
+  assert.equal(errors.length - before, 1);
+  stage.sync([inst('x', 'nope', { v: 2 }), inst('a')], prefs);
+  stage.show('x');
+  assert.equal(errors.length - before, 2);
+});

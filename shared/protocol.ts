@@ -27,6 +27,7 @@ export type ClientMessage =
   | { t: 'log'; level: LogLevel; msg: string; data?: unknown; at: number };
 export type ServerMessage = { t: 'config'; config: DisplayConfig } | { t: 'command'; command: Command };
 
+const MAX_HOLD_SEC = 3600;
 const ROLES: readonly string[] = ['device', 'preview', 'browser'];
 const BOOT_PATHS: readonly string[] = ['live', 'script-src', 'cached', 'dev'];
 const LEVELS: readonly string[] = ['debug', 'info', 'warn', 'error'];
@@ -85,7 +86,7 @@ export function parseCommand(v: unknown): Command | null {
     case 'goto':
       return isStr(v.slideId) && v.slideId ? { name: 'goto', slideId: v.slideId } : null;
     case 'interrupt':
-      return isStr(v.slideId) && v.slideId && isNum(v.holdSec) && v.holdSec > 0
+      return isStr(v.slideId) && v.slideId && isNum(v.holdSec) && v.holdSec > 0 && v.holdSec <= MAX_HOLD_SEC
         ? { name: 'interrupt', slideId: v.slideId, holdSec: v.holdSec }
         : null;
     default:

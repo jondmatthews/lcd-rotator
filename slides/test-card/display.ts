@@ -11,13 +11,16 @@ const CSS = `
 `;
 const SWEEP_MS = 2000;
 
-const numberSetting = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const MIN_FPS = 5;
+const MAX_FPS = 60;
+const fpsSetting = (v: unknown) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(MAX_FPS, Math.max(MIN_FPS, Math.round(v))) : 30;
 
 const testCard: SlideModule = {
   type: 'test-card',
   name: 'Frame-rate test card',
   version: '1.0.0',
-  settings: [{ key: 'fps', label: 'Frame rate', kind: 'number', default: 30, min: 5, max: 60 }],
+  settings: [{ key: 'fps', label: 'Frame rate', kind: 'number', default: 30, min: MIN_FPS, max: MAX_FPS }],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
     const win = root.ownerDocument.defaultView!;
     root.innerHTML = `<style>${CSS}</style><div class="tc"><div class="tc-bar"></div>
@@ -30,8 +33,10 @@ const testCard: SlideModule = {
     let windowStart = 0;
 
     const slide: MountedSlide = {
-      fps: numberSetting(ctx.settings.fps, 30),
+      fps: fpsSetting(ctx.settings.fps),
+      // show() can be called while already visible (a one-slide rotation re-shows on every advance).
       show() {
+        if (raf !== undefined) win.cancelAnimationFrame(raf);
         sub.textContent = `measured fps  (requested ${slide.fps})`;
         frames = 0;
         windowStart = win.performance.now();
@@ -50,7 +55,7 @@ const testCard: SlideModule = {
       },
       hide() { if (raf !== undefined) win.cancelAnimationFrame(raf); raf = undefined; },
       update(settings) {
-        slide.fps = numberSetting(settings.fps, 30);
+        slide.fps = fpsSetting(settings.fps);
         sub.textContent = `measured fps  (requested ${slide.fps})`;
       },
       destroy() { slide.hide(); root.innerHTML = ''; },

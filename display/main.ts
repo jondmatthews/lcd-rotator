@@ -7,6 +7,7 @@ import { loadCachedConfig, saveCachedConfig } from './config-cache.ts';
 import { captureGlobalErrors, createLogger } from './log.ts';
 import { mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
 import { Stage } from './stage.ts';
+import { shouldReload } from './reload-policy.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SlideInstance } from '../shared/protocol.ts';
@@ -15,6 +16,7 @@ interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; v
 declare global {
   interface Window {
     __rotatorBooted?: boolean;
+    __rotatorReady?: boolean;
     __rotatorBoot?: BootInfo;
     __rotator?: unknown;
   }
@@ -100,9 +102,13 @@ function sendStatus(): void {
 let skipTimer: number | undefined;
 rotation = new Rotation(sched, (id) => {
   window.clearTimeout(skipTimer);
-  if (!stage.show(id)) {
-    log.warn('skipping slide that could not be shown', { id });
-    skipTimer = window.setTimeout(() => rotation.next(), 1000);   // never a tight loop, even if every slide fails
+  if (stage.show(id)) {
+    window.__rotatorReady = true;   // the loader caches this bundle as last-known-good only after this
+  } else if (!stage.allFailed()) {
+    // The stage logged it and kept something on screen; move on (never a tight loop).
+    skipTimer = window.setTimeout(() => rotation.next(), 1000);
+  } else {
+    window.__rotatorReady = true;   // the "nothing" card is showing; stop retrying until the next config
   }
   sendStatus();
 });
@@ -124,7 +130,10 @@ function runCommand(c: Command): void {
     case 'prev': rotation.prev(); break;
     case 'goto': rotation.goto(c.slideId); break;
     case 'interrupt': rotation.interrupt(c.slideId, c.holdSec * 1000); break;
-    case 'reload': log.info('reload requested'); location.reload(); return;
+    case 'reload':
+      if (shouldReload(localStorage, boot.path, Date.now())) { log.info('reload requested'); location.reload(); }
+      else log.warn('ignoring reload: running the cached bundle and a reload was already tried recently');
+      return;
   }
   sendStatus();
 }
@@ -156,7 +165,10 @@ void pluginReady.then((plugin) => {
   sensors = plugin ? pluginSensorSource(plugin, sched) : role === 'browser' ? mockSensorSource(sched) : null;
   if (!sensors) { log.warn('no sensor plugin available'); return; }
   sensors.subscribe(onSensorChange);
-  if (role !== 'preview' && connection.connected) void sensors.list().then((list) => send({ t: 'sensorCatalog', sensors: list }));
+  void sensors.list().then((list) => {
+    log.info('sensors ready', { count: list.length, source: plugin ? 'plugin' : 'mock' });
+    if (role !== 'preview' && connection.connected) send({ t: 'sensorCatalog', sensors: list });
+  });
 });
 
 window.setInterval(sendStatus, STATUS_EVERY_MS);

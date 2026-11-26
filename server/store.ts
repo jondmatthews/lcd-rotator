@@ -13,6 +13,7 @@ export interface Store {
 }
 
 const MIN_DURATION_SEC = 3;
+const MAX_DURATION_SEC = 86_400;
 
 const SEED_SLIDES: SlideInstance[] = [
   { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
@@ -31,8 +32,8 @@ function validateSlides(slides: unknown): SlideInstance[] {
     seen.add(id);
     if (typeof type !== 'string' || !type) throw new StoreError(`slide "${id}": type must be a non-empty string`);
     if (typeof enabled !== 'boolean') throw new StoreError(`slide "${id}": enabled must be a boolean`);
-    if (typeof durationSec !== 'number' || !Number.isInteger(durationSec) || durationSec < MIN_DURATION_SEC) {
-      throw new StoreError(`slide "${id}": durationSec must be an integer >= ${MIN_DURATION_SEC}`);
+    if (typeof durationSec !== 'number' || !Number.isInteger(durationSec) || durationSec < MIN_DURATION_SEC || durationSec > MAX_DURATION_SEC) {
+      throw new StoreError(`slide "${id}": durationSec must be an integer from ${MIN_DURATION_SEC} to ${MAX_DURATION_SEC}`);
     }
     if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) {
       throw new StoreError(`slide "${id}": settings must be an object`);
