@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { DisplayConfig, Prefs, SlideInstance } from '../shared/protocol.ts';
+import { emptySensorMap } from '../shared/sensor-roles.ts';
 
 export class StoreError extends Error {}
 
@@ -94,6 +95,7 @@ export function openStore(dbPath: string): Store {
         id: r.id, type: r.type, enabled: r.enabled === 1, durationSec: r.duration_sec, settings: JSON.parse(r.settings),
       })),
       prefs: JSON.parse(meta('prefs') ?? JSON.stringify(SEED_PREFS)),
+      sensorMap: emptySensorMap(),   // persisted in Task 2
     };
   }
 

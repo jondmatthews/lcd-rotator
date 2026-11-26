@@ -8,6 +8,7 @@ import { captureGlobalErrors, createLogger } from './log.ts';
 import { mockSensorSource, pluginSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
 import { Stage } from './stage.ts';
 import { shouldReload } from './reload-policy.ts';
+import { emptySensorMap } from '../shared/sensor-roles.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
 import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SlideInstance } from '../shared/protocol.ts';
@@ -32,7 +33,7 @@ window.__rotatorBooted = true;   // the loader checks this right after running u
 const STATUS_EVERY_MS = 10_000;
 const MEMORY_EVERY_MS = 60_000;
 const SENSOR_NOTIFY_MS = 1000;
-const EMPTY: DisplayConfig = { version: 0, slides: [], prefs: { units: 'C', clock24h: false } };
+const EMPTY: DisplayConfig = { version: 0, slides: [], prefs: { units: 'C', clock24h: false }, sensorMap: emptySensorMap() };
 
 const boot: BootInfo = window.__rotatorBoot ?? { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
 const role: Role = typeof iCUE === 'undefined' ? 'browser' : iCUE.isPreview === true ? 'preview' : 'device';

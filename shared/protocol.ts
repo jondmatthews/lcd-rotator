@@ -10,7 +10,10 @@ export interface SlideInstance {
   durationSec: number;
   settings: Record<string, unknown>;
 }
-export interface DisplayConfig { version: number; slides: SlideInstance[]; prefs: Prefs }
+export type SensorRole = 'cpuTemp' | 'cpuLoad' | 'gpuTemp' | 'gpuLoad' | 'coolant' | 'pump';
+export const SENSOR_ROLES: SensorRole[] = ['cpuTemp', 'cpuLoad', 'gpuTemp', 'gpuLoad', 'coolant', 'pump'];
+export type SensorMap = Record<SensorRole, string | null>;
+export interface DisplayConfig { version: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap }
 export interface SensorInfo {
   id: string; device: string; name: string; type: string; kind: string; units: string; value: string;
 }
