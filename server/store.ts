@@ -1,17 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { DisplayConfig, Prefs, SlideInstance } from '../shared/protocol.ts';
+import { SENSOR_ROLES, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
 
 export class StoreError extends Error {}
+/** A save based on an older config version (someone else saved in between). */
+export class StoreConflict extends StoreError {}
+
+export interface SensorState { map: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
 
 export interface Store {
   getConfig(): DisplayConfig;
-  setSlides(slides: SlideInstance[]): DisplayConfig;
+  setSlides(slides: SlideInstance[], expectedVersion?: number): DisplayConfig;
   patchPrefs(p: Partial<Prefs>): DisplayConfig;
+  getSensorState(): SensorState;
+  setSensorMap(patch: Partial<SensorMap>): DisplayConfig;
+  setHiddenDevices(devices: string[]): void;
+  saveCatalog(catalog: SensorInfo[]): void;
   close(): void;
 }
+
+const SCHEMA_VERSION = '2';
 
 const MIN_DURATION_SEC = 3;
 const MAX_DURATION_SEC = 86_400;
@@ -86,6 +96,19 @@ export function openStore(dbPath: string): Store {
       putMeta.run('version', '1');
     });
   }
+  // v1 -> v2: sensor roles, hidden devices and the last catalog. Slides and prefs are untouched.
+  if (meta('schema') !== SCHEMA_VERSION) {
+    tx(() => {
+      if (meta('sensorMap') === undefined) putMeta.run('sensorMap', JSON.stringify(emptySensorMap()));
+      if (meta('hiddenDevices') === undefined) putMeta.run('hiddenDevices', '[]');
+      if (meta('catalog') === undefined) putMeta.run('catalog', '[]');
+      putMeta.run('schema', SCHEMA_VERSION);
+    });
+  }
+  const json = <T>(key: string, fallback: T): T => {
+    const v = meta(key);
+    return v === undefined ? fallback : (JSON.parse(v) as T);
+  };
 
   function getConfig(): DisplayConfig {
     const rows = selectSlides.all() as { id: string; type: string; enabled: number; duration_sec: number; settings: string }[];
@@ -95,16 +118,41 @@ export function openStore(dbPath: string): Store {
         id: r.id, type: r.type, enabled: r.enabled === 1, durationSec: r.duration_sec, settings: JSON.parse(r.settings),
       })),
       prefs: JSON.parse(meta('prefs') ?? JSON.stringify(SEED_PREFS)),
-      sensorMap: emptySensorMap(),   // persisted in Task 2
+      sensorMap: { ...emptySensorMap(), ...json<Partial<SensorMap>>('sensorMap', {}) },
     };
   }
 
   return {
     getConfig,
-    setSlides(slides) {
+    setSlides(slides, expectedVersion) {
       const valid = validateSlides(slides);
-      tx(() => { writeSlides(valid); bump(); });
+      tx(() => {
+        if (expectedVersion !== undefined && expectedVersion !== Number(meta('version'))) {
+          throw new StoreConflict(`config changed since version ${expectedVersion} (now ${meta('version')})`);
+        }
+        writeSlides(valid);
+        bump();
+      });
       return getConfig();
+    },
+    getSensorState() {
+      return { map: getConfig().sensorMap, hiddenDevices: json<string[]>('hiddenDevices', []), catalog: json<SensorInfo[]>('catalog', []) };
+    },
+    setSensorMap(patch) {
+      for (const [role, id] of Object.entries(patch)) {
+        if (!(SENSOR_ROLES as string[]).includes(role)) throw new StoreError(`unknown sensor role "${role}"`);
+        if (id !== null && typeof id !== 'string') throw new StoreError(`sensor id for "${role}" must be a string or null`);
+      }
+      const next = { ...getConfig().sensorMap, ...patch };
+      tx(() => { putMeta.run('sensorMap', JSON.stringify(next)); bump(); });
+      return getConfig();
+    },
+    setHiddenDevices(devices) {
+      if (!Array.isArray(devices) || !devices.every((d) => typeof d === 'string')) throw new StoreError('hidden devices must be an array of strings');
+      putMeta.run('hiddenDevices', JSON.stringify(devices));
+    },
+    saveCatalog(catalog) {
+      putMeta.run('catalog', JSON.stringify(catalog));
     },
     patchPrefs(p) {
       const next = validatePrefs({ ...getConfig().prefs, ...p });
