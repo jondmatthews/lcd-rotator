@@ -9,7 +9,7 @@ import type { Prefs, SlideInstance } from '../shared/protocol.ts';
 const windows: Window[] = [];
 afterEach(async () => { for (const w of windows.splice(0)) await w.happyDOM.close(); });
 
-const prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false };
+const prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' };
 const inst = (id: string, type = 'ok', settings: Record<string, unknown> = {}): SlideInstance =>
   ({ id, type, enabled: true, durationSec: 5, settings });
 
@@ -68,7 +68,7 @@ test('re-sync with changed settings calls update, not a remount', () => {
 test('changed prefs trigger update', () => {
   const { stage, calls } = harness();
   stage.sync([inst('a', 'ok', { tag: 't' })], prefs);
-  stage.sync([inst('a', 'ok', { tag: 't' })], { ...prefs, clock24h: true });
+  stage.sync([inst('a', 'ok', { tag: 't' })], { ...prefs, clock24h: true, theme: 'instrument' });
   assert.deepEqual(calls, ['mount:t', 'update:t']);
 });
 

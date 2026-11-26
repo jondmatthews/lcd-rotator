@@ -20,7 +20,7 @@ test('seeds defaults on first open', () => {
     { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
     { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
   ]);
-  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'C', clock24h: false });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
   s.close();
 });
 
@@ -69,7 +69,7 @@ test('rejects non-array and malformed slides', () => {
 test('patchPrefs merges and bumps version', () => {
   const s = openStore(tmpDb());
   const c = s.patchPrefs({ weatherUnits: 'F' });
-  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
   assert.equal(c.version, 2);
   s.close();
 });
@@ -224,13 +224,25 @@ test('a v1/v2 single units preference becomes separate sensor and weather units'
   raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ units: 'F', clock24h: true }));
   raw.close();
   const s = openStore(db);
-  assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true });
+  assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
   s.close();
 });
 
 test('sensor and weather units are independent; legacy {units} sets both', () => {
   const s = openStore(tmpDb());
-  assert.deepEqual(s.patchPrefs({ sensorUnits: 'C', weatherUnits: 'F' }).prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
-  assert.deepEqual(s.patchPrefs({ units: 'F' } as never).prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: false });
+  assert.deepEqual(s.patchPrefs({ sensorUnits: 'C', weatherUnits: 'F' }).prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(s.patchPrefs({ units: 'F' } as never).prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
   s.close();
+});
+
+test('theme: patch, persist across reopen, reject unknown', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  assert.equal(s.patchPrefs({ theme: 'signal' }).prefs.theme, 'signal');
+  assert.throws(() => s.patchPrefs({ theme: 'neon' as 'signal' }), StoreError);
+  assert.equal(s.getConfig().prefs.theme, 'signal');
+  s.close();
+  const again = openStore(db);
+  assert.equal(again.getConfig().prefs.theme, 'signal');
+  again.close();
 });

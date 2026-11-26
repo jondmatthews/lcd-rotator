@@ -6,6 +6,8 @@ import { Window } from 'happy-dom';
 import { registry } from '../display/slides.generated.ts';
 import type { SlideContext, SlideModule } from '../display/slide-api.ts';
 import type { Prefs } from '../shared/protocol.ts';
+import { loadCells, loadDash } from './system-stats/display.ts';
+import { dayPosition, iconFor, rangeCell } from './clock-weather/display.ts';
 
 const folders = fs.readdirSync(import.meta.dirname, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(import.meta.dirname, d.name, 'display.ts')))
@@ -44,7 +46,7 @@ function mountClock(prefs: Prefs, at: Date) {
 }
 
 test('clock-weather renders a time', () => {
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, new Date(2026, 10, 25, 15, 5));
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, new Date(2026, 10, 25, 15, 5));
   assert.match(root.textContent ?? '', /\d{1,2}:\d{2}/);
   assert.match(root.textContent ?? '', /3:05/);
   assert.equal(slide.fps, 5);
@@ -52,14 +54,14 @@ test('clock-weather renders a time', () => {
 });
 
 test('clock-weather honors clock24h', () => {
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: true }, new Date(2026, 10, 25, 15, 5));
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' }, new Date(2026, 10, 25, 15, 5));
   assert.match(root.textContent ?? '', /15:05/);
   slide.hide(); slide.destroy(); win.close();
 });
 
 test('clock-weather update() switches format without remount', () => {
-  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, new Date(2026, 10, 25, 15, 5));
-  slide.update({}, { sensorUnits: 'C', weatherUnits: 'C', clock24h: true });
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, new Date(2026, 10, 25, 15, 5));
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' });
   assert.match(root.textContent ?? '', /15:05/);
   slide.hide(); slide.destroy(); win.close();
 });
@@ -69,7 +71,7 @@ test('test-card fps follows its setting', () => {
   assert.deepEqual(mod.settings.find((s) => s.key === 'fps')?.default, 30);
   const win = new Window();
   const root = win.document.createElement('section') as unknown as HTMLElement;
-  const ctx = { settings: { fps: 45 }, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, now: () => 0 } as unknown as SlideContext;
+  const ctx = { settings: { fps: 45 }, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, now: () => 0 } as unknown as SlideContext;
   const slide = mod.mount(root, ctx);
   assert.equal(slide.fps, 45);
   slide.update({ fps: 20 }, ctx.prefs);
@@ -84,7 +86,7 @@ function testCardHarness(settings: Record<string, unknown>) {
   let seq = 0;
   (win as any).requestAnimationFrame = () => { seq++; pending.add(seq); return seq; };
   (win as any).cancelAnimationFrame = (id: number) => { pending.delete(id); };
-  const ctx = { settings, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false }, now: () => 0 } as unknown as SlideContext;
+  const ctx = { settings, prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }, now: () => 0 } as unknown as SlideContext;
   const slide = registry.get('test-card')!.mount(root, ctx);
   return { win, slide, pending, ctx };
 }
@@ -119,7 +121,7 @@ function mountWeather(opts: { location?: unknown; api: (path: string) => Promise
   const calls: string[] = [];
   const ctx = {
     settings: opts.location === undefined ? {} : { location: opts.location },
-    prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false } as Prefs,
+    prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' } as Prefs,
     now: () => opts.now ?? Date.now(),
     sensors: { value: () => null, onChange: () => () => {} },
     api: (p: string) => { calls.push(p); return opts.api(p); },
@@ -182,7 +184,7 @@ test('clock-weather: a stale value shows its age', async () => {
 });
 
 // ---- system-stats ----
-function mountStats(values: Partial<Record<string, { value: string; units: string }>>, prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false }) {
+function mountStats(values: Partial<Record<string, { value: string; units: string }>>, prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' }) {
   const win = new Window();
   const root = win.document.createElement('section') as unknown as HTMLElement;
   win.document.body.appendChild(root as any);
@@ -196,7 +198,7 @@ function mountStats(values: Partial<Record<string, { value: string; units: strin
   } as unknown as SlideContext;
   const slide = registry.get('system-stats')!.mount(root, ctx);
   const text = (role: string) => (root.querySelector(`[data-role="${role}"] .ss-value`) as HTMLElement | null)?.textContent ?? null;
-  return { win, slide, text, listeners, values, unsubscribed: () => unsubscribed };
+  return { win, root, slide, text, listeners, values, unsubscribed: () => unsubscribed };
 }
 
 const FULL = {
@@ -223,7 +225,7 @@ test('system-stats: unmapped role shows —', () => {
 });
 
 test('system-stats follows the sensor units preference, not the weather one', () => {
-  const { win, slide, text } = mountStats(FULL, { sensorUnits: 'F', weatherUnits: 'C', clock24h: false });
+  const { win, slide, text } = mountStats(FULL, { sensorUnits: 'F', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
   slide.show();
   assert.equal(text('coolant'), '82°');
   assert.equal(text('cpuLoad'), '6%');
@@ -249,12 +251,206 @@ test('clock-weather: a late response for the previous location is ignored', asyn
   const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: () => new Promise<Response>((res) => pending.push(res)) });
   slide.show();
   await tick();
-  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false });
+  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
   await tick();
   pending[1]!(weatherJson({ tempNow: 40, label: 'Detroit weather' }));
   await tick(); await tick();
   pending[0]!(weatherJson({ tempNow: 99, label: 'Ann Arbor weather' }));
   await tick(); await tick();
   assert.ok((row().textContent ?? '').includes('Detroit weather'), row().textContent ?? '');
+  slide.destroy(); win.close();
+});
+
+// ---- system-stats: load gauges ----
+const fill = (root: HTMLElement, role: string) => root.querySelector(`.ss-fill[data-for="${role}"]`)!;
+const roleBox = (root: HTMLElement, role: string) => root.querySelector(`[data-role="${role}"]`)!;
+
+test('system-stats: loadDash maps 0–100 % onto the 270° arc (75 of 100 units), rounded and clamped', () => {
+  assert.equal(loadDash('0'), '0 100');
+  assert.equal(loadDash('6.06'), '4.5 100');
+  assert.equal(loadDash('50'), '37.5 100');
+  assert.equal(loadDash('100'), '75 100');
+  assert.equal(loadDash('130'), '75 100');
+  assert.equal(loadDash('-3'), '0 100');
+  assert.equal(loadDash(null), null);
+  assert.equal(loadDash(''), null);
+  assert.equal(loadDash('n/a'), null);
+});
+
+test('system-stats: each ring fill reflects its load and follows sensor changes', () => {
+  const h = mountStats({ ...FULL });
+  h.slide.show();
+  const { root } = h;
+  assert.equal(fill(root, 'cpuLoad').getAttribute('stroke-dasharray'), '4.5 100');
+  assert.equal(fill(root, 'gpuLoad').getAttribute('stroke-dasharray'), '3.75 100');
+  assert.equal(fill(root, 'cpuLoad').hasAttribute('data-empty'), false);
+  h.values.cpuLoad = { value: '100', units: '%' };
+  for (const cb of h.listeners) cb();
+  assert.equal(fill(root, 'cpuLoad').getAttribute('stroke-dasharray'), '75 100');
+  assert.equal(h.text('cpuLoad'), '100%');
+  h.slide.destroy(); h.win.close();
+});
+
+test('system-stats: an unmapped load hides its ring fill and dims the dash', () => {
+  const h = mountStats({ cpuTemp: FULL.cpuTemp, cpuLoad: FULL.cpuLoad });
+  h.slide.show();
+  const { root } = h;
+  assert.equal(fill(root, 'gpuLoad').hasAttribute('data-empty'), true);
+  assert.equal(fill(root, 'cpuLoad').hasAttribute('data-empty'), false);
+  assert.equal(roleBox(root, 'gpuLoad').hasAttribute('data-missing'), true);
+  assert.equal(roleBox(root, 'pump').hasAttribute('data-missing'), true);
+  assert.equal(roleBox(root, 'cpuTemp').hasAttribute('data-missing'), false);
+  h.slide.destroy(); h.win.close();
+});
+
+test('system-stats: a long temperature (°F) is marked so it can shrink to fit the ring', () => {
+  const h = mountStats({ ...FULL, cpuTemp: { value: '95', units: '°C' }, gpuTemp: { value: '10', units: '°C' } }, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
+  h.slide.show();
+  const { root } = h;
+  assert.equal(h.text('cpuTemp'), '203°');
+  assert.equal(roleBox(root, 'cpuTemp').hasAttribute('data-long'), true);
+  assert.equal(roleBox(root, 'gpuTemp').hasAttribute('data-long'), false);
+  h.slide.destroy(); h.win.close();
+});
+
+// ---- clock-weather: icon, minus sign, day scale ----
+test('clock-weather: iconFor maps WMO codes to icons', () => {
+  const cases: [number | undefined, string | null][] = [
+    [0, 'clear'], [1, 'partly'], [2, 'partly'], [3, 'cloudy'], [45, 'fog'], [55, 'drizzle'], [63, 'rain'],
+    [81, 'rain'], [73, 'snow'], [86, 'snow'], [95, 'storm'], [99, 'storm'], [42, null], [undefined, null],
+  ];
+  for (const [code, want] of cases) assert.equal(iconFor(code), want, `code ${code}`);
+});
+
+test('clock-weather: the weather column draws the icon for the condition code', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ code: 3, label: 'Overcast' }) });
+  slide.show();
+  await tick(); await tick();
+  assert.equal(row().querySelector('svg.cw-icon')?.getAttribute('data-icon'), 'cloudy');
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: no icon for an unknown code (the label still shows)', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ code: 42, label: 'Unknown' }) });
+  slide.show();
+  await tick(); await tick();
+  assert.equal(row().querySelector('svg.cw-icon'), null);
+  assert.ok((row().textContent ?? '').includes('Unknown'));
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: below-zero readings use a real minus sign', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ tempNow: -4, high: 12, low: -9 }) });
+  slide.show();
+  await tick(); await tick();
+  const text = row().textContent ?? '';
+  for (const part of ['−4°', 'H 12°', 'L −9°']) assert.ok(text.includes(part), `${part} in "${text}"`);
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: dayPosition places a time of day along the scale', () => {
+  assert.equal(dayPosition(new Date(2026, 10, 26, 0, 0), 1440), 0);
+  assert.equal(dayPosition(new Date(2026, 10, 26, 12, 0), 1440), 720);
+  assert.equal(dayPosition(new Date(2026, 10, 26, 15, 42), 1440), 942);
+  assert.equal(dayPosition(new Date(2026, 10, 26, 23, 59), 1440), 1439);
+});
+
+test('clock-weather: the day scale marks now and labels hours in the clock format', () => {
+  const at = new Date(2026, 10, 25, 12, 0);
+  const { root, slide, win } = mountClock({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' }, at);
+  const x = dayPosition(at).toFixed(1);
+  assert.equal(root.querySelector('.cw-now')!.getAttribute('x1'), x);
+  assert.equal(root.querySelector('.cw-elapsed')!.getAttribute('x2'), x);
+  const labels = () => [...root.querySelectorAll('.cw-day-labels span')].map((s) => s.textContent);
+  assert.deepEqual(labels(), ['00', '06', '12', '18', '24']);
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(labels(), ['12a', '6a', '12p', '6p', '12a']);
+  slide.hide(); slide.destroy(); win.close();
+});
+
+// ---- themes: Signal look for system-stats ----
+test('system-stats: loadCells lights round(load/100*n) of n cells, clamped; none without a number', () => {
+  assert.equal(loadCells('0'), 0);
+  assert.equal(loadCells('6.06'), 1);
+  assert.equal(loadCells('50'), 10);
+  assert.equal(loadCells('100'), 20);
+  assert.equal(loadCells('150'), 20);
+  assert.equal(loadCells('-5'), 0);
+  assert.equal(loadCells(null), 0);
+  assert.equal(loadCells('n/a'), 0);
+  assert.equal(loadCells('50', 10), 5);
+});
+
+test('system-stats: each gauge has a 20-cell load bar and corner brackets; lit cells follow the load', () => {
+  const h = mountStats({ ...FULL });
+  h.slide.show();
+  const bar = (role: string) => h.root.querySelector(`.ss-bar[data-for="${role}"]`) as HTMLElement;
+  const lit = (role: string) => bar(role).querySelectorAll('.ss-cell[data-on]').length;
+  assert.equal(bar('cpuLoad').querySelectorAll('.ss-cell').length, 20);
+  assert.equal(bar('gpuLoad').querySelectorAll('.ss-cell').length, 20);
+  assert.equal(lit('gpuLoad'), loadCells('5.00'));
+  h.values.gpuLoad = { value: '50', units: '%' };
+  for (const cb of h.listeners) cb();
+  assert.equal(lit('gpuLoad'), 10);
+  h.values.gpuLoad = { value: '10', units: '%' };
+  for (const cb of h.listeners) cb();
+  assert.equal(lit('gpuLoad'), 2);   // cells turn back off, not only on
+  for (const g of h.root.querySelectorAll('.ss-gauge')) assert.equal(g.querySelectorAll('.ss-bracket').length, 4);
+  h.slide.destroy(); h.win.close();
+});
+
+test('system-stats: an unmapped load leaves every cell off', () => {
+  const h = mountStats({ cpuTemp: FULL.cpuTemp });
+  h.slide.show();
+  assert.equal(h.root.querySelectorAll('.ss-bar[data-for="cpuLoad"] .ss-cell[data-on]').length, 0);
+  h.slide.destroy(); h.win.close();
+});
+
+// ---- themes: Signal look for clock-weather ----
+test('clock-weather: rangeCell places now between today\'s low and high, clamped', () => {
+  assert.equal(rangeCell(33, 33, 45), 0);
+  assert.equal(rangeCell(45, 33, 45), 9);
+  assert.equal(rangeCell(39, 33, 45), 5);
+  assert.equal(rangeCell(50, 33, 45), 9);
+  assert.equal(rangeCell(20, 33, 45), 0);
+  assert.equal(rangeCell(40, 40, 40), 0);   // no spread
+  assert.equal(rangeCell(40, 45, 33), 0);   // nonsense range
+  assert.equal(rangeCell(39, 33, 45, 4), 2);
+});
+
+test('clock-weather: Signal header names the location; the range bar lights one cell', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson({ tempNow: 39, high: 45, low: 33 }) });
+  slide.show();
+  await tick(); await tick();
+  const root = row().parentElement!.parentElement!;
+  assert.equal(root.querySelector('.cw-place')!.textContent, 'Ann Arbor');
+  assert.equal(root.querySelectorAll('.cw-bracket').length, 4);
+  const cells = [...row().querySelectorAll('.cw-cell')];
+  assert.equal(cells.length, 10);
+  assert.deepEqual(cells.map((c, i) => c.hasAttribute('data-on') ? i : -1).filter((i) => i >= 0), [5]);
+  slide.destroy(); win.close();
+});
+
+test('clock-weather: the location name is escaped; no location leaves the header place empty', async () => {
+  const a = mountWeather({ location: { ...ANN_ARBOR, name: '<b>Ann</b>' }, api: async () => weatherJson() });
+  a.slide.show();
+  await tick(); await tick();
+  const place = a.row().parentElement!.parentElement!.querySelector('.cw-place')!;
+  assert.equal(place.textContent, '<b>Ann</b>');
+  assert.equal(place.querySelector('b'), null);
+  a.slide.destroy(); a.win.close();
+  const b = mountWeather({ api: async () => weatherJson() });
+  b.slide.show();
+  await tick();
+  assert.equal(b.row().parentElement!.parentElement!.querySelector('.cw-place')!.textContent, '');
+  b.slide.destroy(); b.win.close();
+});
+
+test('clock-weather: changing the location updates the header place', async () => {
+  const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson() });
+  slide.show();
+  await tick();
+  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'signal' });
+  assert.equal(row().parentElement!.parentElement!.querySelector('.cw-place')!.textContent, 'Detroit');
   slide.destroy(); win.close();
 });
