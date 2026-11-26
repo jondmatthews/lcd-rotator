@@ -180,3 +180,66 @@ test('clock-weather: a stale value shows its age', async () => {
   assert.ok((row().textContent ?? '').includes('2h ago'), row().textContent ?? '');
   slide.destroy(); win.close();
 });
+
+// ---- system-stats ----
+function mountStats(values: Partial<Record<string, { value: string; units: string }>>, prefs: Prefs = { units: 'C', clock24h: false }) {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  win.document.body.appendChild(root as any);
+  const listeners = new Set<() => void>();
+  let unsubscribed = 0;
+  const ctx = {
+    settings: {}, prefs, now: () => 0,
+    sensors: { value: () => null, onChange: (cb: () => void) => { listeners.add(cb); return () => { unsubscribed++; listeners.delete(cb); }; } },
+    sensor: (role: string) => (values[role] ? { ...values[role]!, name: role } : null),
+    api: async () => new Response('{}'), done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
+  } as unknown as SlideContext;
+  const slide = registry.get('system-stats')!.mount(root, ctx);
+  const text = (role: string) => (root.querySelector(`[data-role="${role}"] .ss-value`) as HTMLElement | null)?.textContent ?? null;
+  return { win, slide, text, listeners, values, unsubscribed: () => unsubscribed };
+}
+
+const FULL = {
+  cpuTemp: { value: '52.38', units: '°C' }, cpuLoad: { value: '6.06', units: '%' },
+  gpuTemp: { value: '41.26', units: '°C' }, gpuLoad: { value: '5.00', units: '%' },
+  coolant: { value: '27.90', units: '°C' }, pump: { value: '2066.00', units: 'RPM' },
+};
+
+test('system-stats renders all six roles', () => {
+  const { win, slide, text } = mountStats(FULL);
+  slide.show();
+  assert.deepEqual(['cpuTemp', 'cpuLoad', 'gpuTemp', 'gpuLoad', 'coolant', 'pump'].map(text), ['52°', '6%', '41°', '5%', '28°', '2,066']);
+  assert.equal(slide.fps, 5);
+  slide.destroy(); win.close();
+});
+
+test('system-stats: unmapped role shows —', () => {
+  const { win, slide, text } = mountStats({ cpuTemp: FULL.cpuTemp });
+  slide.show();
+  assert.equal(text('cpuTemp'), '52°');
+  assert.equal(text('pump'), '—');
+  assert.equal(text('gpuLoad'), '—');
+  slide.destroy(); win.close();
+});
+
+test('system-stats: °F preference converts temperatures', () => {
+  const { win, slide, text } = mountStats(FULL, { units: 'F', clock24h: false });
+  slide.show();
+  assert.equal(text('coolant'), '82°');
+  assert.equal(text('cpuLoad'), '6%');
+  slide.destroy(); win.close();
+});
+
+test('system-stats updates on sensor change and stops listening when hidden', () => {
+  const h = mountStats({ ...FULL });
+  h.slide.show();
+  h.values.coolant = { value: '30.4', units: '°C' };
+  for (const cb of h.listeners) cb();
+  assert.equal(h.text('coolant'), '30°');
+  h.slide.hide();
+  assert.equal(h.listeners.size, 0);
+  assert.ok(h.unsubscribed() >= 1);
+  h.slide.show();
+  assert.equal(h.listeners.size, 1);
+  h.slide.destroy(); h.win.close();
+});
