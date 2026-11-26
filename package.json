@@ -7,18 +7,21 @@
     "node": ">=26"
   },
   "scripts": {
-    "test": "node --test \"shared/**/*.test.ts\" \"server/**/*.test.ts\" \"display/**/*.test.ts\" \"slides/**/*.test.ts\" \"widget/**/*.test.ts\"",
+    "test": "node --test \"shared/**/*.test.ts\" \"server/**/*.test.ts\" \"display/**/*.test.ts\" \"slides/**/*.test.ts\" \"widget/**/*.test.ts\" \"control/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "gen:slides": "node scripts/gen-slides.mjs",
     "build:display": "npm run gen:slides && node scripts/build-display.mjs",
-    "start": "npm run build:display && node server/main.ts",
+    "start": "npm run build:display && npm run build:control && node server/main.ts",
     "dev": "npm run gen:slides && node scripts/build-display.mjs --watch & node --watch server/main.ts",
     "package:widget": "node scripts/package-widget.mjs",
-    "smoke": "npm run build:display && npm run package:widget && node scripts/smoke.mjs",
+    "smoke": "npm run build:display && npm run build:control && npm run package:widget && node scripts/smoke.mjs",
     "pretest": "npm run -s gen:slides",
-    "pretypecheck": "npm run -s gen:slides"
+    "pretypecheck": "npm run -s gen:slides",
+    "build:control": "node scripts/build-control.mjs"
   },
   "dependencies": {
+    "htm": "^3.1.1",
+    "preact": "^11.2.0",
     "ws": "^8.23.0"
   },
   "devDependencies": {

@@ -9,8 +9,20 @@
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ]
   },
-  "include": ["shared", "server", "display", "slides"]
+  "include": [
+    "shared",
+    "server",
+    "display",
+    "slides",
+    "control"
+  ]
 }
