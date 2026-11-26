@@ -11,7 +11,7 @@ import { shouldReload } from './reload-policy.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
-import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SlideInstance } from '../shared/protocol.ts';
+import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
 interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
 declare global {
@@ -57,6 +57,8 @@ captureGlobalErrors(window, log);
 
 // --- sensors ----------------------------------------------------------------
 let sensors: SensorSource | null = null;
+let sensorInfo = new Map<string, SensorInfo>();
+let sensorMap: SensorMap = emptySensorMap();
 const sensorListeners = new Set<() => void>();
 let sensorNotifyTimer: number | undefined;
 function onSensorChange(): void {
@@ -88,6 +90,12 @@ function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideC
       value: (id) => sensors?.value(id) ?? null,
       onChange: (cb) => { sensorListeners.add(cb); return () => { sensorListeners.delete(cb); }; },
     },
+    sensor: (r) => {
+      const id = sensorMap[r];
+      const info = id ? sensorInfo.get(id) : undefined;
+      if (!id || !info) return null;
+      return { value: sensors?.value(id) ?? info.value ?? null, units: info.units, name: info.name };
+    },
     api: (path, init) => fetch(`${boot.serverUrl}/api/slides/${inst.type}${path}`, init),
     done: () => rotation.done(inst.id),
     log,
@@ -116,6 +124,7 @@ rotation = new Rotation(sched, (id) => {
 
 let started = false;
 function applyConfig(config: DisplayConfig): void {
+  sensorMap = { ...emptySensorMap(), ...(config.sensorMap ?? {}) };   // a config cached by Plan 1 has no sensorMap
   const enabled = config.slides.filter((s) => s.enabled);
   stage.sync(enabled, config.prefs);
   rotation.setSlides(enabled.map((s) => ({ id: s.id, durationMs: s.durationSec * 1000, selfTimed: stage.selfTimed(s.id) })));
@@ -167,6 +176,8 @@ void pluginReady.then((plugin) => {
   if (!sensors) { log.warn('no sensor plugin available'); return; }
   sensors.subscribe(onSensorChange);
   void sensors.list().then((list) => {
+    sensorInfo = new Map(list.map((s) => [s.id, s]));
+    for (const cb of sensorListeners) cb();
     log.info('sensors ready', { count: list.length, source: plugin ? 'plugin' : 'mock' });
     if (role !== 'preview' && connection.connected) send({ t: 'sensorCatalog', sensors: list });
   });
