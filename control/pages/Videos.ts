@@ -47,7 +47,8 @@ function browserPlaysVp9(): boolean {
 export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
   const api = p.apiImpl ?? defaultApi;
   const [ms, setMs] = useState(10_000);
-  const list = usePoll(api.listVideos, ms, [ms]);
+  const [playlist, setPlaylist] = useState('main');
+  const list = usePoll(() => api.listVideos(playlist), ms, [ms, playlist]);
   const data = list.data;
   useEffect(() => { if (data) setMs(pollInterval(data.videos)); }, [data]);
   const canPlay = useMemo(() => (p.canPlayVp9 ?? browserPlaysVp9)(), []);
@@ -60,7 +61,11 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
   const [adding, setAdding] = useState(false);
   const [ytBusy, setYtBusy] = useState(false);
   const [ytResult, setYtResult] = useState<string | null>(null);
+  const [naming, setNaming] = useState<{ mode: 'new' | 'rename'; value: string } | null>(null);
+  const [pendingPlaylistDelete, setPendingPlaylistDelete] = useState(false);
   const dragId = useRef<string | null>(null);
+  // The playlist being viewed was deleted (here or in another tab): go back to Main.
+  useEffect(() => { if (playlist !== 'main' && list.error && /no playlist/.test(list.error)) setPlaylist('main'); }, [list.error]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const fail = (e: unknown) => setNotice({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) });
@@ -72,7 +77,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
   const reorder = async (ids: string[]) => {
     if (!data) return;
     try {
-      await api.setVideoOrder(ids, data.playlistVersion);
+      await api.setVideoOrder(ids, data.playlistVersion, playlist);
       setNotice(null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setNotice({ kind: 'info', text: 'The playlist changed elsewhere. This is the latest order.' });
@@ -101,14 +106,14 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     const file = input.files?.[0];
     if (!file) return;
     setUploading(0);
-    try { await api.uploadVideo(file, (f) => setUploading(f)); setNotice(null); } catch (err) { fail(err); }
+    try { await api.uploadVideo(file, (f) => setUploading(f), playlist); setNotice(null); } catch (err) { fail(err); }
     finally { setUploading(null); input.value = ''; list.reload(); }
   };
   const addLink = async (e: Event) => {
     e.preventDefault();
     if (!link.trim()) return;
     setAdding(true);
-    try { await api.addYoutube(link.trim()); setLink(''); setNotice(null); } catch (err) { fail(err); }
+    try { await api.addYoutube(link.trim(), playlist); setLink(''); setNotice(null); } catch (err) { fail(err); }
     finally { setAdding(false); list.reload(); }
   };
   const updateYtdlp = async () => {
@@ -116,6 +121,23 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     setYtResult(null);
     try { const r = await api.updateYtdlp(); setYtResult(`Updated to ${r.version}`); } catch (e) { setYtResult(e instanceof Error ? e.message : String(e)); }
     finally { setYtBusy(false); list.reload(); }
+  };
+  const playlists = data?.playlists ?? [];
+  const current = playlists.find((p) => p.id === playlist);
+  const saveName = async () => {
+    if (!naming) return;
+    try {
+      if (naming.mode === 'new') { const r = await api.createPlaylist(naming.value); setPlaylist(r.playlist.id); }
+      else await api.renamePlaylist(playlist, naming.value);
+      setNaming(null);
+      setNotice(null);
+    } catch (e) { fail(e); }
+    list.reload();
+  };
+  const confirmPlaylistDelete = () => {
+    setPendingPlaylistDelete(false);
+    const id = playlist;
+    void act(async () => { await api.deletePlaylist(id); setPlaylist('main'); });
   };
   const confirmDelete = () => {
     const v = pendingDelete;
@@ -128,7 +150,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     ${(notice || list.error) && html`<${Notice} kind=${notice?.kind ?? 'error'}>${notice?.text ?? explain(list.error!)}<//>`}
 
     <section class="card" aria-label="Add a video">
-      <div class="card-head"><span class="eyebrow">Add a video</span></div>
+      <div class="card-head"><span class="eyebrow">Add a video${current ? ` to ${current.name}` : ''}</span></div>
       <div class="add-video">
         <label class="btn">
           <${Icon} name="plus" size=${18} />Upload a file
@@ -145,7 +167,21 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     </section>
 
     <section class="card flush" aria-label="Playlist">
-      <div class="card-head"><span class="eyebrow">Playlist</span><span class="faint">${videos.length ? `${videos.length} video${videos.length === 1 ? '' : 's'}` : ''}</span></div>
+      <div class="playlist-bar">
+        ${naming
+          ? html`<form class="playlist-name" onSubmit=${(e: Event) => { e.preventDefault(); void saveName(); }}>
+              <input type="text" data-playlist-name maxlength="40" aria-label="Playlist name" placeholder="Playlist name" value=${naming.value}
+                onInput=${(e: Event) => setNaming({ ...naming, value: (e.target as HTMLInputElement).value })} />
+              <button type="submit" class="btn sm primary" disabled=${!naming.value.trim()}>${naming.mode === 'new' ? 'Create' : 'Save name'}</button>
+              <button type="button" class="btn sm ghost" onClick=${() => setNaming(null)}>Cancel</button>
+            </form>`
+          : html`<select data-playlist-picker aria-label="Playlist" value=${playlist} onChange=${(e: Event) => { setOpen(null); setPlaylist((e.target as HTMLSelectElement).value); }}>
+              ${playlists.map((p) => html`<option value=${p.id} selected=${p.id === playlist}>${p.name} (${p.count})</option>`)}
+            </select>
+            <button type="button" class="btn sm ghost" onClick=${() => setNaming({ mode: 'new', value: '' })}><${Icon} name="plus" size=${16} />New playlist</button>
+            <button type="button" class="btn sm ghost" onClick=${() => setNaming({ mode: 'rename', value: current?.name ?? '' })}>Rename</button>
+            ${playlist !== 'main' && html`<button type="button" class="btn sm ghost danger" onClick=${() => setPendingPlaylistDelete(true)}>Delete playlist</button>`}`}
+      </div>
       ${data && !videos.length && html`<${Empty} title="No videos yet">Upload a clip or paste a YouTube link. Then add a Video slide on the Slides page.<//>`}
       <div class="rows">
         ${videos.map((v, i) => {
@@ -170,6 +206,11 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
                 onClick=${() => setOpen(open === v.id ? null : v.id)}>Edit</button>
               ${working && html`<button type="button" class="btn sm ghost" onClick=${() => act(() => api.cancelVideo(v.id))}>Cancel</button>`}
               ${v.status === 'failed' && html`<button type="button" class="btn sm ghost" onClick=${() => act(() => api.retryVideo(v.id))}>Retry</button>`}
+              ${playlists.length > 1 && html`<select data-move class="move-to" aria-label=${`Move ${v.title} to another playlist`} value=""
+                onChange=${(e: Event) => { const to = (e.target as HTMLSelectElement).value; if (to) void act(() => api.moveVideo(v.id, to)); }}>
+                <option value="" selected>Move to…</option>
+                ${playlists.filter((p) => p.id !== playlist).map((p) => html`<option value=${p.id}>${p.name}</option>`)}
+              </select>`}
               <span class="spacer"></span>
               <button type="button" class="btn sm icon-only" onClick=${() => move(v.id, -1)} disabled=${i === 0} aria-label="Move up" title="Move up"><${Icon} name="up" size=${18} /></button>
               <button type="button" class="btn sm icon-only" onClick=${() => move(v.id, 1)} disabled=${i === videos.length - 1} aria-label="Move down" title="Move down"><${Icon} name="down" size=${18} /></button>
@@ -190,6 +231,12 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
       ${ytResult && html`<span>${ytResult}</span>`}
     </div>`}
 
+    <${ConfirmDialog} open=${pendingPlaylistDelete} danger=${true} confirmLabel="Delete playlist"
+      title=${current && current.count ? `Delete ${current.name} and its ${current.count} video${current.count === 1 ? '' : 's'}?` : `Delete ${current?.name ?? 'this playlist'}?`}
+      onConfirm=${confirmPlaylistDelete} onCancel=${() => setPendingPlaylistDelete(false)}>
+      ${current && current.count ? "The videos and their original files are removed too. It can't be undone." : 'It has no videos.'}
+      Video slides set to it will play Main.
+    <//>
     <${ConfirmDialog} open=${pendingDelete !== null} danger=${true} confirmLabel="Delete"
       title=${`Delete "${pendingDelete?.title ?? ''}"?`} onConfirm=${confirmDelete} onCancel=${() => setPendingDelete(null)}>
       This removes the video and its original file. It can't be undone.

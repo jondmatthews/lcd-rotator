@@ -148,7 +148,8 @@ export function Slides() {
             ${isOpen && html`<div class="slide-panel">
               <${Duration} value=${s.durationSec} set=${(n: number) => patch(s.id, { durationSec: n })} />
               <${SettingsForm} fields=${t?.settings ?? []} value=${s.settings}
-                onChange=${(v: Record<string, unknown>) => patch(s.id, { settings: v })} geocode=${api.geocode} sensorOptions=${sensorOptions} />
+                onChange=${(v: Record<string, unknown>) => patch(s.id, { settings: v })} geocode=${api.geocode} sensorOptions=${sensorOptions}
+                playlistOptions=${(base?.playlists ?? []).map((p) => ({ id: p.id, name: p.name }))} />
               <div class="panel-actions">
                 <button type="button" class="btn icon-only" onClick=${() => setDraft(move(draft, s.id, -1))} disabled=${i === 0} aria-label="Move up" title="Move up"><${Icon} name="up" /></button>
                 <button type="button" class="btn icon-only" onClick=${() => setDraft(move(draft, s.id, 1))} disabled=${i === draft.length - 1} aria-label="Move down" title="Move down"><${Icon} name="down" /></button>

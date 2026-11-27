@@ -80,3 +80,20 @@ test('location field searches and stores {name, lat, lon}', async () => {
   await tick();
   assert.deepEqual(changes.at(-1), { location: { name: 'Ann Arbor, Michigan', lat: 42.27, lon: -83.74 } });
 });
+
+test('the playlist setting lists every playlist', async () => {
+  const { Window } = await import('happy-dom');
+  const { html } = await import('htm/preact');
+  const { render } = await import('preact');
+  const { SettingsForm } = await import('./SettingsForm.ts');
+  const win = new Window();
+  Object.assign(globalThis, { document: win.document, window: win });
+  const root = win.document.createElement('div');
+  render(html`<${SettingsForm} fields=${[{ key: 'playlist', label: 'Playlist', kind: 'playlist', default: 'main' }]} value=${{ playlist: 'p1' }}
+    onChange=${() => {}} playlistOptions=${[{ id: 'main', name: 'Main' }, { id: 'p1', name: 'Game day' }]} />`, root as any);
+  const sel = root.querySelector('select[data-key="playlist"]') as unknown as HTMLSelectElement;
+  assert.deepEqual([...sel.querySelectorAll('option')].map((o) => [o.getAttribute('value'), o.textContent]), [['main', 'Main'], ['p1', 'Game day']]);
+  assert.equal(sel.value, 'p1');
+  render(null, root as any);
+  await win.happyDOM.close();
+});

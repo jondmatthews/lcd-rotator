@@ -455,3 +455,8 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
   .tabs a { font-size: 12px; padding: 0 1px; letter-spacing: -0.01em; }
   .video-poster { width: 88px; }
 }
+.playlist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2) var(--s4); }
+.playlist-bar > select { flex: 1 1 180px; min-width: 0; }
+.playlist-name { display: flex; flex-wrap: wrap; gap: var(--s2); flex: 1; }
+.playlist-name input { flex: 1 1 180px; min-width: 0; }
+.move-to { min-height: 36px; font-size: var(--t-sm); max-width: 160px; }
