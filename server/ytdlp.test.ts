@@ -131,3 +131,31 @@ test('updateYtdlp: an HTTP error or an unsupported platform is a VideoError', as
   await assert.rejects(updateYtdlp(dir, { fetchImpl: fakeFetch('x'), platform: 'win32', arch: 'x64', verify: async () => 'x' }), VideoError);
   assert.equal(fs.existsSync(path.join(dir, 'bin', 'yt-dlp.tmp')), false);
 });
+
+// --- Plan 3 review fixes -------------------------------------------------------------------------------
+test('isYoutubeUrl refuses a backslash trick that other URL parsers read as another host', () => {
+  assert.ok(!isYoutubeUrl('https://youtube.com\\@127.0.0.1:9555/watch?v=x'));
+  assert.ok(!isYoutubeUrl('https://www.youtube.com\\watch?v=x'));
+});
+test('isYoutubeUrl refuses playlist, channel and user pages (one video per link)', () => {
+  for (const bad of ['https://www.youtube.com/playlist?list=PL1', 'https://www.youtube.com/@somebody', 'https://www.youtube.com/@somebody/videos',
+    'https://www.youtube.com/channel/UC123', 'https://www.youtube.com/c/name', 'https://www.youtube.com/user/name']) assert.ok(!isYoutubeUrl(bad), bad);
+  assert.ok(isYoutubeUrl('https://www.youtube.com/watch?v=x&list=PL1'), 'a video opened from a playlist is still one video');
+});
+test('downloadVideo passes the normalised link and limits yt-dlp to one non-live YouTube video', async () => {
+  const dir = tmp();
+  const bin = fake(dir, HAPPY);
+  await downloadVideo('https://YouTu.be/abc', dir, { bin });
+  const argv = JSON.parse(fs.readFileSync(path.join(dir, 'argv.json'), 'utf8')) as string[];
+  assert.equal(argv.at(-1), 'https://youtu.be/abc');
+  const after = (flag: string) => argv[argv.indexOf(flag) + 1];
+  assert.equal(after('--use-extractors'), 'default,-generic');
+  assert.equal(after('--playlist-items'), '1');
+  assert.equal(after('--match-filters'), '!is_live & live_status!=is_upcoming');
+});
+test('a live stream is refused with a clear message', async () => {
+  const dir = tmp();
+  const bin = fake(dir, `console.log('[download] abc: does not pass filter (!is_live & live_status!=is_upcoming), skipping ..');`);
+  await assert.rejects(downloadVideo('https://youtu.be/abc', dir, { bin }),
+    (e: unknown) => e instanceof VideoError && /live streams can't be added/i.test(e.message));
+});

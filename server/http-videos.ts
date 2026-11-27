@@ -93,7 +93,7 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     if ((req.headers['content-type'] ?? '').startsWith('application/json')) {
       const body = await readJson(req) as { url?: unknown } | null;
       const link = typeof body?.url === 'string' ? body.url.trim() : '';
-      if (!isYoutubeUrl(link)) throw new HttpError(400, 'paste a YouTube link (https://www.youtube.com/… or https://youtu.be/…)');
+      if (!isYoutubeUrl(link)) throw new HttpError(400, 'paste a link to a single YouTube video (https://www.youtube.com/watch?v=… or https://youtu.be/…)');
       sendJson(res, 201, { video: jobs.addYoutube(link) });
       return true;
     }
