@@ -10,6 +10,10 @@ export const YT_LIST_ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
 export type PlaylistLink = { kind: 'playlist'; listId: string; videoId: string | null } | { kind: 'mix' } | null;
 
 export interface YtPlaylistEntry { id: string; title: string; durationSec: number | null; here: boolean }
+/**
+ * `entries` covers both choices: the first IMPORT_MAX overall (for a new playlist) and the first IMPORT_MAX not
+ * `here` (for the viewed one), so it can be longer than IMPORT_MAX. `truncated`: the playlist has more beyond them.
+ */
 export interface YtPlaylistPreview {
   listId: string; title: string; videoId: string | null;
   entries: YtPlaylistEntry[]; unavailable: number; truncated: boolean;

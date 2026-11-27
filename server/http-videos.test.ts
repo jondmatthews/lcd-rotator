@@ -345,7 +345,17 @@ test('preview keeps the first 100 and says truncated; duplicate entries appear o
   assert.deepEqual(p.entries.slice(0, 2).map((e) => e.id), [ids[0], ids[1]]);
 });
 
-test('preview: Mix 400, a non-playlist link 400, unknown playlist 404, listing failure 422, nothing playable 422', async () => {
+test('a second paste of a long playlist offers the next 100 not yet here (and still the first 100 for a new playlist)', async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => ytId(i));
+  const { base, store } = await setup({ listYoutubePlaylist: async () => listingOf(ids) });
+  for (const id of ids.slice(0, 100)) store.addVideo({ title: id, source: 'youtube', sourceUrl: `https://www.youtube.com/watch?v=${id}`, playlistId: 'main' });
+  const p = await (await preview(base, 'https://www.youtube.com/playlist?list=PLx1')).json() as YtPlaylistPreview;
+  assert.deepEqual(p.entries.filter((e) => !e.here).map((e) => e.id), ids.slice(100));
+  assert.deepEqual(p.entries.slice(0, 100).map((e) => e.id), ids.slice(0, 100));
+  assert.equal(p.truncated, false);
+});
+
+test('preview: Mix 400,a non-playlist link 400, unknown playlist 404, listing failure 422, nothing playable 422', async () => {
   let listing: () => Promise<PlaylistListing> = async () => listingOf(['aaaaaaaaaaa']);
   const { base } = await setup({ listYoutubePlaylist: () => listing() });
   const mix = await preview(base, 'https://www.youtube.com/playlist?list=RDabc');

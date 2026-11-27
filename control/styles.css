@@ -374,12 +374,12 @@ details.disclosure > summary:hover { background: var(--surface-2); }
 .modal-actions .btn { min-height: var(--tap); justify-content: center; }
 .btn.danger.solid { background: var(--danger); border-color: transparent; color: #1a0605; font-weight: 600; }
 .btn.danger.solid:hover:not(:disabled) { background: #ff958e; }
-/* A third choice (e.g. "Just this video") takes its own row on phones, sits between the two on desktop. */
+/* A third choice (e.g. "Just this video") takes its own full row above the two; three across doesn't fit. */
+.modal-actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.modal-actions .btn { white-space: normal; text-align: center; }
 .modal-actions [data-extra] { grid-column: 1 / -1; order: -1; }
 @media (min-width: 640px) {
   .modal-backdrop { align-items: center; }
-  .modal-actions:has([data-extra]) { grid-template-columns: 1fr 1fr 1fr; }
-  .modal-actions [data-extra] { grid-column: auto; order: 0; }
 }
 
 /* YouTube playlist import */

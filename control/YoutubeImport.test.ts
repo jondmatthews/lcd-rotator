@@ -58,7 +58,7 @@ test('shows Reading playlist… then the title, count and skipped line', async (
   release(PREVIEW);
   await until(() => /Road trip/.test(root.textContent ?? ''));
   const text = root.textContent ?? '';
-  assert.match(text, /3 videos · about 2 h 10 m/);
+  assert.match(text, /2 videos to add · about 1 h 10 m/);
   assert.match(text, /2 unavailable, 1 already in Main/);
   assert.doesNotMatch(text, /first 100/);
 });
@@ -89,6 +89,22 @@ test('into the viewed playlist only the new ones are sent', async () => {
   await until(() => calls.some((c) => c[0] === 'import'));
   assert.deepEqual(calls.find((c) => c[0] === 'import'), ['import', {
     videos: [{ id: 'bbbbbbbbbbb', title: 'Two' }, { id: 'ccccccccccc', title: 'Three' }], playlist: 'main' }]);
+});
+
+test('a long playlist mostly here: offers the rest for the viewed playlist, the first 100 for a new one', async () => {
+  const entries = Array.from({ length: 150 }, (_, i) => ({ id: `v${String(i).padStart(10, '0')}`, title: `S${i}`, durationSec: 60, here: i < 100 }));
+  const { root, q, calls, confirm } = await mount({ preview: async () => ({ ...PREVIEW, unavailable: 0, entries }) });
+  await until(() => confirm().textContent?.trim() === 'Add 50 videos');
+  assert.doesNotMatch(root.textContent ?? '', /first 100/);
+  const toNew = q('input[data-target="new"]') as HTMLInputElement;
+  toNew.checked = true;
+  toNew.dispatchEvent(new (globalThis as any).window.Event('change', { bubbles: true }));
+  await until(() => confirm().textContent?.trim() === 'Add 100 videos');
+  assert.match(root.textContent ?? '', /Only the first 100 are offered/);
+  confirm().click();
+  await until(() => calls.some((c) => c[0] === 'import'));
+  const sent = (calls.find((c) => c[0] === 'import')![1] as { videos: { id: string }[] }).videos.map((v) => v.id);
+  assert.deepEqual(sent, entries.slice(0, 100).map((e) => e.id));
 });
 
 test('one new video reads "Add 1 video"', async () => {

@@ -46,10 +46,14 @@ export async function handleYoutubePlaylists(req: http.IncomingMessage, res: htt
     const seen = new Set<string>();
     const unique = listing.entries.filter((e) => !seen.has(e.id) && seen.add(e.id));
     if (!unique.length) throw new HttpError(422, 'that playlist has no videos that can be added');
+    // Enough entries for both choices: the first IMPORT_MAX overall (a new playlist) and the first IMPORT_MAX not
+    // already in the viewed playlist, so pasting a long playlist again offers the next ones.
+    let end = 0, fresh = 0;
+    while (end < unique.length && (end < IMPORT_MAX || fresh < IMPORT_MAX)) { if (!here.has(unique[end]!.id)) fresh++; end++; }
     const out: YtPlaylistPreview = {
       listId: link.listId, title: listing.title, videoId: link.videoId, unavailable: listing.unavailable,
-      truncated: unique.length > IMPORT_MAX,
-      entries: unique.slice(0, IMPORT_MAX).map((e) => ({ ...e, here: here.has(e.id) })),
+      truncated: unique.length > end,
+      entries: unique.slice(0, end).map((e) => ({ ...e, here: here.has(e.id) })),
     };
     sendJson(res, 200, out);
     return true;

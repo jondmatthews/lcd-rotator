@@ -43,7 +43,9 @@ export function YoutubeImportDialog(p: {
     return () => { live = false; };
   }, [p.link, p.playlist.id]);
 
-  const chosen = preview ? (target === 'new' ? preview.entries : preview.entries.filter((e) => !e.here)) : [];
+  const pool = preview ? (target === 'new' ? preview.entries : preview.entries.filter((e) => !e.here)) : [];
+  const chosen = pool.slice(0, IMPORT_MAX);
+  const capped = pool.length > IMPORT_MAX || !!preview?.truncated;
   const hereCount = preview ? preview.entries.filter((e) => e.here).length : 0;
   const newName = preview?.title.trim() || NEW_NAME_FALLBACK;
   const skipped = [
@@ -72,9 +74,9 @@ export function YoutubeImportDialog(p: {
       ${!preview && !error && html`<p class="faint">Reading playlist…</p>`}
       ${preview && html`
         <p><strong>${newName}</strong></p>
-        <p>${videos(preview.entries.length)}${totalLength(preview.entries) ? ` · ${totalLength(preview.entries)}` : ''}</p>
+        <p>${videos(chosen.length)} to add${totalLength(chosen) ? ` · ${totalLength(chosen)}` : ''}</p>
         ${skipped && html`<p class="faint yt-skipped">Skipped: ${skipped}</p>`}
-        ${preview.truncated && html`<p class="faint">The playlist is longer. Only the first ${IMPORT_MAX} are offered.</p>`}
+        ${capped && html`<p class="faint">The playlist is longer. Only the first ${IMPORT_MAX} are offered.</p>`}
         <fieldset class="yt-target">
           <legend>Add to</legend>
           <label><input type="radio" name="yt-target" data-target="here" checked=${target === 'here'}
