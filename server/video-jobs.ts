@@ -15,8 +15,8 @@ export interface JobTools {
 }
 export interface ActiveJob { id: string; status: 'downloading' | 'converting'; progress: number }
 export interface VideoJobs {
-  addUpload(tmpFile: string, name: string, container: Container): VideoInfo;
-  addYoutube(url: string): VideoInfo;
+  addUpload(tmpFile: string, name: string, container: Container, playlistId?: string): VideoInfo;
+  addYoutube(url: string, playlistId?: string): VideoInfo;
   cancel(id: string): void;
   retry(id: string): void;
   reconvert(id: string): void;
@@ -170,15 +170,15 @@ export function createVideoJobs(o: {
   pump();   // carry on with anything queued before a restart
 
   return {
-    addUpload(tmpFile, name, _container) {
-      const v = store.addVideo({ title: titleFromName(name), source: 'upload', sourceUrl: null });
+    addUpload(tmpFile, name, _container, playlistId) {
+      const v = store.addVideo({ title: titleFromName(name), source: 'upload', sourceUrl: null, playlistId });
       const ext = (path.extname(name).toLowerCase().match(/^\.[a-z0-9]{1,5}$/)?.[0]) ?? '.bin';
       fs.renameSync(tmpFile, path.join(dirs.sources, `${v.id}${ext}`));
       enqueue(v.id);
       return v;
     },
-    addYoutube(url) {
-      const v = store.addVideo({ title: url, source: 'youtube', sourceUrl: url });
+    addYoutube(url, playlistId) {
+      const v = store.addVideo({ title: url, source: 'youtube', sourceUrl: url, playlistId });
       enqueue(v.id);
       return v;
     },

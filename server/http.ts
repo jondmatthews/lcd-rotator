@@ -292,8 +292,18 @@ export function createServer(opts: ServerOpts): http.Server {
         const cmd = parseCommand(await readJson(req));
         if (!cmd) throw new HttpError(400, 'invalid command');
         if (cmd.name === 'playVideo') {
-          if (!store.getConfig().slides.some((s) => s.enabled && s.type === 'video')) throw new HttpError(409, 'Add a video slide on the Slides page first');
           if (!store.getVideo(cmd.videoId)?.file) throw new HttpError(409, "That video isn't ready to play yet");
+          const playlists = store.listPlaylists();
+          const want = store.playlistOf(cmd.videoId) ?? 'main';
+          // A slide's playlist that no longer exists plays Main.
+          const effective = (s: SlideInstance) => {
+            const p = typeof s.settings.playlist === 'string' ? s.settings.playlist : 'main';
+            return playlists.some((x) => x.id === p) ? p : 'main';
+          };
+          if (!store.getConfig().slides.some((s) => s.enabled && s.type === 'video' && effective(s) === want)) {
+            const name = playlists.find((x) => x.id === want)?.name ?? 'Main';
+            throw new HttpError(409, `Add a Video slide for ${name} first (on the Slides page)`);
+          }
         }
         return sendJson(res, 200, { reached: hub.sendCommand(cmd) });
       }
