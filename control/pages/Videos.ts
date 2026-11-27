@@ -8,7 +8,9 @@ import { Icon } from '../icons.ts';
 import { ConfirmDialog, Empty, Notice, explain } from '../ui.ts';
 import { formatTime } from '../time.ts';
 import { VideoEdit } from '../VideoEdit.ts';
+import { YoutubeImportDialog } from '../YoutubeImport.ts';
 import type { VideoInfo } from '../../shared/videos.ts';
+import { parsePlaylistLink, type YtImportResult } from '../../shared/youtube.ts';
 
 const WORKING = new Set(['queued', 'downloading', 'converting']);
 const KEEPS_PLAYING = ' — still playing the current version';
@@ -59,6 +61,8 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
   const [uploading, setUploading] = useState<number | null>(null);
   const [link, setLink] = useState('');
   const [adding, setAdding] = useState(false);
+  /** the playlist link whose import dialog is open */
+  const [importing, setImporting] = useState<string | null>(null);
   const [ytBusy, setYtBusy] = useState(false);
   const [ytResult, setYtResult] = useState<string | null>(null);
   const [naming, setNaming] = useState<{ mode: 'new' | 'rename'; value: string } | null>(null);
@@ -109,12 +113,28 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     try { await api.uploadVideo(file, (f) => setUploading(f), playlist); setNotice(null); } catch (err) { fail(err); }
     finally { setUploading(null); input.value = ''; list.reload(); }
   };
+  const addSingle = async (url: string) => {
+    setAdding(true);
+    try { await api.addYoutube(url, playlist); setLink(''); setNotice(null); } catch (err) { fail(err); }
+    finally { setAdding(false); list.reload(); }
+  };
   const addLink = async (e: Event) => {
     e.preventDefault();
-    if (!link.trim()) return;
-    setAdding(true);
-    try { await api.addYoutube(link.trim(), playlist); setLink(''); setNotice(null); } catch (err) { fail(err); }
-    finally { setAdding(false); list.reload(); }
+    const url = link.trim();
+    if (!url) return;
+    const pl = parsePlaylistLink(url);
+    if (pl?.kind === 'mix') { setNotice({ kind: 'error', text: "Mixes can't be added; open the playlist itself" }); return; }
+    if (pl?.kind === 'playlist') { setNotice(null); setImporting(url); return; }
+    await addSingle(url);
+  };
+  const imported = (r: YtImportResult) => {
+    setImporting(null);
+    setLink('');
+    setOpen(null);
+    setPlaylist(r.playlist.id);
+    const n = `${r.added} video${r.added === 1 ? '' : 's'}`;
+    setNotice({ kind: 'info', text: `Added ${n} to ${r.playlist.name}${r.skipped ? `, skipped ${r.skipped} already there` : ''}` });
+    list.reload();
   };
   const updateYtdlp = async () => {
     setYtBusy(true);
@@ -237,6 +257,9 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
       ${current && current.count ? "The videos and their original files are removed too. It can't be undone." : 'It has no videos.'}
       Video slides set to it will play Main.
     <//>
+    ${importing && html`<${YoutubeImportDialog} api=${api} link=${importing} playlist=${{ id: playlist, name: current?.name ?? 'Main' }}
+      onDone=${imported} onCancel=${() => setImporting(null)}
+      onJustThisVideo=${() => { const url = importing; setImporting(null); void addSingle(url); }} />`}
     <${ConfirmDialog} open=${pendingDelete !== null} danger=${true} confirmLabel="Delete"
       title=${`Delete "${pendingDelete?.title ?? ''}"?`} onConfirm=${confirmDelete} onCancel=${() => setPendingDelete(null)}>
       This removes the video and its original file. It can't be undone.

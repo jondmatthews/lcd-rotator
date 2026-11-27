@@ -61,6 +61,15 @@ async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Part
     deletePlaylist: async (id: string) => { calls.push(['deletePl', id]); return {}; },
     moveVideo: async (id: string, to: string) => { calls.push(['move', id, to]); return {}; },
     addYoutube: async (url: string, pl: string) => { calls.push(['yt', url, pl]); return {}; },
+    previewYoutubePlaylist: async (url: string, pl: string) => {
+      calls.push(['preview', url, pl]);
+      return { listId: 'PLx1', title: 'Road trip', videoId: null, unavailable: 0, truncated: false,
+        entries: ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd'].map((id, i) => ({ id, title: `Song ${i}`, durationSec: 60, here: i === 0 })) };
+    },
+    importYoutubePlaylist: async (body: { newPlaylist?: string }) => {
+      calls.push(['import', body]);
+      return body.newPlaylist ? { playlist: { id: 'pnewyt000', name: 'Road trip' }, added: 4, skipped: 0 } : { playlist: { id: 'main', name: 'Main' }, added: 3, skipped: 1 };
+    },
     deleteVideo: async (id: string) => { calls.push(['delete', id]); return { ok: true }; },
     setVideoOrder: async (ids: string[], ver: number, pl = 'main') => { calls.push(['order', ids, ver, pl]); return state; },
     patchVideo: async (id: string, p: unknown) => { calls.push(['patch', id, p]); return { video: state.videos[0]! }; },
@@ -270,4 +279,94 @@ test('a YouTube link goes into the viewed playlist', async () => {
   fire(root.querySelector('form.add-link')!, 'submit');
   await until(() => calls.some((c) => c[0] === 'yt'));
   assert.deepEqual(calls.find((c) => c[0] === 'yt'), ['yt', 'https://youtu.be/abc', 'p1aaaaaaa']);
+});
+
+// --- Plan 3c: YouTube playlist import ------------------------------------------------------------
+const PL_LINK = 'https://www.youtube.com/playlist?list=PLx1';
+type Root = Awaited<ReturnType<typeof mount>>['root'];
+async function pasteLink(root: Root, url: string) {
+  const link = root.querySelector('input[aria-label="YouTube link"]') as unknown as HTMLInputElement;
+  link.value = url;
+  fire(link, 'input');
+  await tick();
+  fire(root.querySelector('form.add-link')!, 'submit');
+  return link;
+}
+const linkValue = (root: Root) => (root.querySelector('input[aria-label="YouTube link"]') as unknown as HTMLInputElement).value;
+
+test('a playlist link opens the import dialog instead of adding', async () => {
+  const { root, calls } = await mount();
+  await pasteLink(root, PL_LINK);
+  await until(() => calls.some((c) => c[0] === 'preview'));
+  assert.deepEqual(calls.find((c) => c[0] === 'preview'), ['preview', PL_LINK, 'main']);
+  assert.ok(!calls.some((c) => c[0] === 'yt'));
+  await until(() => /Add 3 videos/.test(root.textContent ?? ''));
+  assert.ok(root.querySelector('[role="dialog"]'));
+});
+
+test('confirming an import into a new playlist switches to it and says what was added', async () => {
+  const { root, calls } = await mount();
+  await pasteLink(root, PL_LINK);
+  await until(() => root.querySelector('input[data-target="new"]') !== null);
+  const toNew = root.querySelector('input[data-target="new"]') as unknown as HTMLInputElement;
+  toNew.checked = true;
+  fire(toNew, 'change');
+  await until(() => /Add 4 videos/.test(root.textContent ?? ''));
+  (root.querySelector('[data-confirm]') as unknown as HTMLElement).click();
+  await until(() => calls.some((c) => c[0] === 'list' && c[1] === 'pnewyt000'));
+  assert.ok(calls.some((c) => c[0] === 'list' && c[1] === 'pnewyt000'));
+  await until(() => /Added 4 videos to Road trip/.test(root.textContent ?? ''));
+  assert.match(root.textContent ?? '', /Added 4 videos to Road trip/);
+  assert.equal(root.querySelector('[role="dialog"]'), null);
+  assert.equal(linkValue(root), '');
+});
+
+test('an import that skipped some says so', async () => {
+  const { root } = await mount();
+  await pasteLink(root, PL_LINK);
+  await until(() => /Add 3 videos/.test(root.textContent ?? ''));
+  (root.querySelector('[data-confirm]') as unknown as HTMLElement).click();
+  await until(() => /Added 3 videos to Main, skipped 1 already there/.test(root.textContent ?? ''));
+  assert.match(root.textContent ?? '', /Added 3 videos to Main, skipped 1 already there/);
+});
+
+test('Just this video adds the single link as before', async () => {
+  const { root, calls } = await mount();
+  const url = 'https://www.youtube.com/watch?v=bbbbbbbbbbb&list=PLx1';
+  await pasteLink(root, url);
+  await until(() => root.querySelector('[data-extra]') !== null);
+  (root.querySelector('[data-extra]') as unknown as HTMLElement).click();
+  await until(() => calls.some((c) => c[0] === 'yt'));
+  assert.deepEqual(calls.find((c) => c[0] === 'yt'), ['yt', url, 'main']);
+  await until(() => root.querySelector('[role="dialog"]') === null);
+  assert.equal(root.querySelector('[role="dialog"]'), null);
+  assert.equal(linkValue(root), '');
+});
+
+test('a video link inside a Mix adds just the video, with no dialog', async () => {
+  const { root, calls } = await mount();
+  const url = 'https://www.youtube.com/watch?v=bbbbbbbbbbb&list=RDbbbbbbbbbbb&start_radio=1';
+  await pasteLink(root, url);
+  await until(() => calls.some((c) => c[0] === 'yt'));
+  assert.deepEqual(calls.find((c) => c[0] === 'yt'), ['yt', url, 'main']);
+  assert.ok(!calls.some((c) => c[0] === 'preview'));
+});
+
+test('a Mix playlist page says Mixes cannot be added, without calling the server', async () => {
+  const { root, calls } = await mount();
+  await pasteLink(root, 'https://www.youtube.com/playlist?list=RDbbbbbbbbbbb');
+  await until(() => /Mixes can't be added; open the playlist itself/.test(root.textContent ?? ''));
+  assert.match(root.textContent ?? '', /Mixes can't be added; open the playlist itself/);
+  assert.ok(!calls.some((c) => c[0] === 'preview' || c[0] === 'yt'));
+});
+
+test('Cancel closes the import dialog and keeps the link', async () => {
+  const { root, calls } = await mount();
+  await pasteLink(root, PL_LINK);
+  await until(() => root.querySelector('[data-cancel]') !== null);
+  (root.querySelector('[data-cancel]') as unknown as HTMLElement).click();
+  await until(() => root.querySelector('[role="dialog"]') === null);
+  assert.equal(root.querySelector('[role="dialog"]'), null);
+  assert.equal(linkValue(root), PL_LINK);
+  assert.ok(!calls.some((c) => c[0] === 'import'));
 });
