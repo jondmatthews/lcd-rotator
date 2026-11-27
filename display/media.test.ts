@@ -1,0 +1,125 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createMedia, findVideoSlide } from './media.ts';
+import type { PlayItem, Playlist, SlideInstance } from '../shared/protocol.ts';
+
+const item = (id: string): PlayItem => ({ id, title: id, file: `${id}.webm`, poster: `${id}.jpg`, durationSec: 10,
+  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false });
+const main = (...ids: string[]): Playlist[] => [{ id: 'main', name: 'Main', items: ids.map(item) }];
+function memStorage(): Storage {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); },
+    clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } } as Storage;
+}
+const mk = (storage: Storage | null = memStorage(), playing: (string | null)[] = []) =>
+  createMedia({ serverUrl: 'http://srv:8787', storage, onPlaying: (id) => playing.push(id) });
+
+test('next walks the playlist and wraps; peek does not advance', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  assert.equal(m.peek('main')?.id, 'A');
+  assert.deepEqual([m.next('main'), m.next('main'), m.next('main'), m.next('main')].map((x) => x?.id), ['A', 'B', 'C', 'A']);
+  assert.equal(m.peek('main')?.id, 'B');
+  assert.deepEqual(m.items('main').map((x) => x.id), ['A', 'B', 'C']);
+});
+
+test('the cursor survives a reload (same storage)', () => {
+  const s = memStorage();
+  const m1 = mk(s);
+  m1.setPlaylists(main('A', 'B', 'C'));
+  m1.next('main');
+  const m2 = mk(s);
+  m2.setPlaylists(main('A', 'B', 'C'));
+  assert.equal(m2.next('main')?.id, 'B');
+});
+
+test('removing the next video keeps the position: the one after it plays', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.next('main');                       // A played; B is next
+  m.setPlaylists(main('A', 'C'));       // B deleted
+  assert.equal(m.next('main')?.id, 'C');
+});
+
+test('removing the last item wraps to the start', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.next('main'); m.next('main');       // C is next
+  m.setPlaylists(main('A', 'B'));
+  assert.equal(m.next('main')?.id, 'A');
+});
+
+test('reordering keeps the same video next', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.next('main');                       // B next
+  m.setPlaylists(main('C', 'A', 'B'));
+  assert.equal(m.next('main')?.id, 'B');
+  assert.equal(m.next('main')?.id, 'C');
+});
+
+test('jumpTo makes that video next and tells listeners; unknown ids are refused', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  const jumps: string[] = [];
+  const off = m.onJump((p) => jumps.push(p));
+  assert.equal(m.jumpTo('main', 'C'), true);
+  assert.deepEqual(jumps, ['main']);
+  assert.equal(m.next('main')?.id, 'C');
+  assert.equal(m.jumpTo('main', 'Z'), false);
+  assert.equal(m.jumpTo('other', 'A'), false);
+  off();
+  m.jumpTo('main', 'A');
+  assert.deepEqual(jumps, ['main']);
+});
+
+test('onChange fires when playlists change, not when they are the same', () => {
+  const m = mk();
+  let n = 0;
+  m.onChange(() => n++);
+  m.setPlaylists(main('A'));
+  m.setPlaylists(main('A'));
+  m.setPlaylists(main('A', 'B'));
+  assert.equal(n, 2);
+});
+
+test('empty or unknown playlist: next and peek are null', () => {
+  const m = mk();
+  m.setPlaylists(main());
+  assert.equal(m.next('main'), null);
+  assert.equal(m.peek('main'), null);
+  assert.equal(m.next('nope'), null);
+  assert.deepEqual(m.items('nope'), []);
+});
+
+test('url points at the server; playing() reports and remembers', () => {
+  const playing: (string | null)[] = [];
+  const m = mk(memStorage(), playing);
+  assert.equal(m.url('a.webm'), 'http://srv:8787/media/videos/a.webm');
+  m.playing('A');
+  m.playing('A');   // no repeat report
+  m.playing(null);
+  assert.deepEqual(playing, ['A', null]);
+  assert.equal(m.nowPlaying(), null);
+});
+
+test('without storage (preview mode) the cursor still works in memory', () => {
+  const m = mk(null);
+  m.setPlaylists(main('A', 'B'));
+  assert.equal(m.next('main')?.id, 'A');
+  assert.equal(m.next('main')?.id, 'B');
+});
+
+test('corrupt stored cursor is ignored', () => {
+  const s = memStorage();
+  s.setItem('rotator.videoCursor', '{nope');
+  const m = mk(s);
+  m.setPlaylists(main('A', 'B'));
+  assert.equal(m.next('main')?.id, 'A');
+});
+
+const slide = (id: string, type: string, enabled = true): SlideInstance => ({ id, type, enabled, durationSec: 30, settings: {} });
+test('findVideoSlide: the first enabled video slide in rotation order', () => {
+  assert.equal(findVideoSlide([slide('c', 'clock-weather'), slide('v0', 'video', false), slide('v1', 'video'), slide('v2', 'video')])?.id, 'v1');
+  assert.equal(findVideoSlide([slide('c', 'clock-weather'), slide('v0', 'video', false)]), null);
+});

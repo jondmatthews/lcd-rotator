@@ -39,7 +39,7 @@ function mountClock(prefs: Prefs, at: Date) {
     sensors: { value: () => null, onChange: () => () => {} },
     api: async () => new Response('{}'), done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
     sensor: () => null,
-  } as SlideContext;
+  } as unknown as SlideContext;
   const slide = registry.get('clock-weather')!.mount(root, ctx);
   slide.show();
   return { root, slide, win };
