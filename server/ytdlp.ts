@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runTool, VideoError } from './video-tools.ts';
+import { YT_HOSTS } from '../shared/youtube.ts';
 
-const YT_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be']);
 const FORMAT = 'bv*[height<=1080]/b[height<=1080]/bv*/b';   // video only when possible, at most 1080p when offered
 const UPDATE_TIMEOUT_MS = 120_000;
 const RELEASES = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
