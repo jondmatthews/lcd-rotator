@@ -6,7 +6,8 @@ import { ClientGone, HttpError, readJson, sendJson } from './http-util.ts';
 import { handleVideos } from './http-videos.ts';
 import { createVideoJobs, type VideoJobs } from './video-jobs.ts';
 import { VideoError } from './video-tools.ts';
-import { downloadVideo, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion } from './ytdlp.ts';
+import { handleYoutubePlaylists } from './http-youtube-playlists.ts';
+import { downloadVideo, listPlaylist, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion, type PlaylistListing } from './ytdlp.ts';
 import type { BundleSource } from './bundle.ts';
 import type { Hub } from './hub.ts';
 import { StoreConflict, StoreError, StoreMissing, type Store } from './store.ts';
@@ -89,6 +90,8 @@ export interface ServerOpts {
   jobs?: VideoJobs;
   /** install the latest yt-dlp into DATA_DIR/bin (tests inject a fake) */
   updateYtdlp?: () => Promise<string>;
+  /** read a YouTube playlist's videos (tests inject a fake; default: yt-dlp) */
+  listYoutubePlaylist?: (listId: string) => Promise<PlaylistListing>;
 }
 
 export function createServer(opts: ServerOpts): http.Server {
@@ -114,6 +117,10 @@ export function createServer(opts: ServerOpts): http.Server {
       ytdlpCached = null;
       return v;
     },
+  };
+  const playlistImportDeps = {
+    store, jobs, hub,
+    listYoutubePlaylist: opts.listYoutubePlaylist ?? ((listId: string) => listPlaylist(listId, { bin: ytdlpBin() })),
   };
   const removeBgFile = (file: string | null) => {
     if (file) fs.rmSync(path.join(bgDir, file), { force: true });
@@ -198,6 +205,7 @@ export function createServer(opts: ServerOpts): http.Server {
       try { name = decodeURIComponent(url.pathname.slice('/media/backgrounds/'.length)); } catch { throw new HttpError(404, 'not found'); }
       return sendBackgroundFile(res, name);
     }
+    if (await handleYoutubePlaylists(req, res, url, playlistImportDeps)) return;
     if (await handleVideos(req, res, url, videoDeps)) return;
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
     if (slideMatch) {
