@@ -23,3 +23,8 @@ export function formatTime(sec: number): string {
   const ss = `${String(s).padStart(2, '0')}${frac ? `.${frac}` : ''}`;
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
+
+/** Round down to 0.1 s, so a time offered from a video's length or position never lands past its end. */
+export function floorTenth(sec: number): number {
+  return Math.floor(Math.max(0, sec) * 10 + 1e-6) / 10;
+}

@@ -162,3 +162,18 @@ test('cancel and retry appear only when they apply', async () => {
   assert.ok(btn(row('bbbbbbbbbb'), /^Retry/));
   assert.equal(btn(row('bbbbbbbbbb'), /Play now/), undefined);
 });
+
+test('segment mode with the end left as offered saves a time inside the video (no rounding past the end)', async () => {
+  const { root, row, btn, calls } = await mount({ canPlay: false, videos: [v('aaaaaaaaaa', { durationSec: 19.968 })] });
+  btn(row('aaaaaaaaaa'), /^Edit/).click();
+  await tick();
+  const mode = root.querySelector('select[data-field="mode"]') as unknown as HTMLSelectElement;
+  mode.value = 'segment';
+  mode.dispatchEvent(new (globalThis as any).Event('change', { bubbles: true }));
+  await tick();
+  btn(row('aaaaaaaaaa'), /^Save/).click();
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'patch'); i++) await tick(10);
+  const patch = calls.find((c) => c[0] === 'patch')![2] as { endSec: number };
+  assert.ok(patch.endSec <= 19.968, `endSec ${patch.endSec}`);
+  assert.equal(patch.endSec, 19.9);
+});

@@ -19,3 +19,10 @@ test('formatTime', () => {
   assert.equal(formatTime(7.5), '0:07.5');
   assert.equal(formatTime(3723), '1:02:03');
 });
+
+test('floorTenth never rounds up past a duration', async () => {
+  const { floorTenth } = await import('./time.ts');
+  assert.equal(floorTenth(19.968), 19.9);
+  assert.equal(floorTenth(20), 20);
+  assert.equal(floorTenth(0.04), 0);
+});

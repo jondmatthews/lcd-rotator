@@ -3,7 +3,7 @@
 import { html } from 'htm/preact';
 import { useRef, useState } from 'preact/hooks';
 import type { Api } from './api.ts';
-import { formatTime, parseTime } from './time.ts';
+import { floorTenth, formatTime, parseTime } from './time.ts';
 import type { PlayMode } from '../shared/protocol.ts';
 import type { VideoFit, VideoInfo, VideoPatch } from '../shared/videos.ts';
 
@@ -19,7 +19,8 @@ export function VideoEdit(p: { video: VideoInfo; api: Api; canPlay: boolean; onS
   const [fit, setFit] = useState<VideoFit>(v.fit);
   const [mode, setMode] = useState<PlayMode>(v.mode);
   const [start, setStart] = useState(formatTime(v.startSec));
-  const [end, setEnd] = useState(v.endSec !== null ? formatTime(v.endSec) : v.durationSec ? formatTime(v.durationSec) : '');
+  // Offered times are rounded down: rounding 19.97 s up to "0:20" would be refused as past the end.
+  const [end, setEnd] = useState(v.endSec !== null ? formatTime(v.endSec) : v.durationSec ? formatTime(floorTenth(v.durationSec)) : '');
   const [playSec, setPlaySec] = useState(String(v.playSec));
   const [random, setRandom] = useState(v.random);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +28,7 @@ export function VideoEdit(p: { video: VideoInfo; api: Api; canPlay: boolean; onS
   const player = useRef<HTMLVideoElement>(null);
   const stopAt = useRef<number | null>(null);
 
-  const here = () => formatTime(player.current?.currentTime ?? 0);
+  const here = () => formatTime(floorTenth(player.current?.currentTime ?? 0));
   const preview = () => {
     const el = player.current;
     const s = parseTime(start);
