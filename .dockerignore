@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+spike
+.git
+.claude
+.superpowers
+*.icuewidget
+.DS_Store

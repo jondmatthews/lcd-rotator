@@ -152,6 +152,7 @@ test('downloadVideo passes the normalised link and limits yt-dlp to one non-live
   assert.equal(after('--use-extractors'), 'default,-generic');
   assert.equal(after('--playlist-items'), '1');
   assert.equal(after('--match-filters'), '!is_live & live_status!=is_upcoming');
+  assert.equal(after('--js-runtimes'), 'node');   // YouTube's JS challenge: use the Node that's already here
 });
 test('a live stream is refused with a clear message', async () => {
   const dir = tmp();

@@ -55,6 +55,7 @@ export async function downloadVideo(url: string, outDir: string,
   await runTool(o.bin, [
     '--ignore-config', '--no-playlist', '--playlist-items', '1', '--use-extractors', 'default,-generic',
     '--match-filters', '!is_live & live_status!=is_upcoming',
+    '--js-runtimes', 'node',   // YouTube's JavaScript challenge needs a runtime; Node is always here
     '--no-mtime', '-f', FORMAT, '-o', path.join(outDir, 'dl.%(ext)s'),
     '--progress', '--newline', '--progress-template', 'download:pct %(progress._percent_str)s',
     '--print', 'before_dl:title:%(title)s', '--print', 'after_move:file:%(filepath)s',
