@@ -26,7 +26,7 @@ class FakeVideo implements VideoLike {
   get playingId() { return /\/media\/videos\/(\w+)\.webm/.exec(this.src ?? '')?.[1] ?? null; }
 }
 
-function setup(ids: (string | PlayItem)[], o: { itemsPerVisit?: number; paused?: boolean } = {}) {
+function setup(ids: (string | PlayItem)[], o: { itemsPerVisit?: number; paused?: boolean; maxItemSec?: number | null } = {}) {
   const sched = new FakeScheduler();
   const video = new FakeVideo();
   const playing: (string | null)[] = [];
@@ -36,7 +36,7 @@ function setup(ids: (string | PlayItem)[], o: { itemsPerVisit?: number; paused?:
   const warnings: unknown[] = [];
   let paused = o.paused ?? false;
   const player = new VisitPlayer({
-    video, sched, media, playlistId: () => 'main', itemsPerVisit: () => o.itemsPerVisit ?? 1, isPaused: () => paused,
+    video, sched, media, playlistId: () => 'main', itemsPerVisit: () => o.itemsPerVisit ?? 1, maxItemSec: () => o.maxItemSec ?? null, isPaused: () => paused,
     onDone: () => { done++; }, log: { debug() {}, info() {}, warn: (m, d) => warnings.push([m, d]), error() {} }, rand: () => 0.5,
   });
   /** Let the video "play" for ms of wall time: currentTime advances with the clock. */
@@ -194,11 +194,28 @@ test('the slide\'s playlist deleted mid-play: it carries on with Main', () => {
   const media = createMedia({ serverUrl: 'http://srv', storage: null, onPlaying() {} });
   media.setPlaylists([{ id: 'main', name: 'Main', items: [item('M')] }, { id: 'p1', name: 'Game day', items: [item('X')] }]);
   const player = new VisitPlayer({
-    video, sched, media, playlistId: () => media.resolve('p1'), itemsPerVisit: () => 1, isPaused: () => false,
+    video, sched, media, playlistId: () => media.resolve('p1'), itemsPerVisit: () => 1, maxItemSec: () => null, isPaused: () => false,
     onDone() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
   });
   player.start();
   assert.equal(video.playingId, 'X');
   media.setPlaylists([{ id: 'main', name: 'Main', items: [item('M')] }]);
   assert.equal(video.playingId, 'M');
+});
+
+test("the slide's Duration caps each video: a full video stops after that many seconds, then the next plays", () => {
+  const s = setup([item('A', { durationSec: 100 }), item('B', { durationSec: 100 })], { itemsPerVisit: 2, maxItemSec: 4 });
+  s.player.start();
+  s.play(3500);
+  assert.equal(s.video.playingId, 'A');
+  s.play(1000);
+  assert.equal(s.video.playingId, 'B', 'A stopped at 4 s');
+  s.play(4500);
+  assert.equal(s.done(), 1, 'B stopped at 4 s too, ending the visit');
+});
+
+test('the cap counts from where the video starts and never lengthens a shorter range', () => {
+  assert.deepEqual(playRange(item('a', { mode: 'segment', startSec: 10, endSec: 60, durationSec: 100 }), () => 0, 20), { start: 10, end: 30 });
+  assert.deepEqual(playRange(item('a', { mode: 'segment', startSec: 10, endSec: 15, durationSec: 100 }), () => 0, 20), { start: 10, end: 15 });
+  assert.deepEqual(playRange(item('a', { durationSec: 100 }), () => 0, null), { start: 0, end: 100 });
 });

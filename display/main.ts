@@ -117,6 +117,7 @@ function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideC
       return { value: sensors?.value(id) ?? info.value ?? null, units: info.units, name: info.name };
     },
     api: (path, init) => fetch(`${boot.serverUrl}/api/slides/${inst.type}${path}`, init),
+    durationSec: () => configSlides.find((s) => s.id === inst.id)?.durationSec ?? inst.durationSec,
     done: () => rotation.done(inst.id),
     log,
     now: () => Date.now(),

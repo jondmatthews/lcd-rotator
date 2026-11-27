@@ -21,8 +21,13 @@ export const CHECK_MS = 500;
 export const MAX_FAILS = 3;      // a visit gives up after this many failures in a row
 const END_SLACK = 0.05;
 
-/** Where an item starts and stops, in seconds. */
-export function playRange(item: PlayItem, rand: () => number): { start: number; end: number } {
+/** Where an item starts and stops, in seconds. `maxSec` (the slide's Duration) caps how long it plays. */
+export function playRange(item: PlayItem, rand: () => number, maxSec: number | null = null): { start: number; end: number } {
+  const r = itemRange(item, rand);
+  return maxSec !== null && maxSec > 0 ? { start: r.start, end: Math.min(r.end, r.start + maxSec) } : r;
+}
+
+function itemRange(item: PlayItem, rand: () => number): { start: number; end: number } {
   const d = item.durationSec;
   switch (item.mode) {
     case 'segment':
@@ -42,6 +47,8 @@ export interface VisitOpts {
   media: MediaApi;
   playlistId(): string;
   itemsPerVisit(): number;
+  /** The longest one video plays, in seconds (the slide's Duration); null: no cap. */
+  maxItemSec(): number | null;
   isPaused(): boolean;
   onDone(): void;
   log: Logger;
@@ -110,7 +117,7 @@ export class VisitPlayer {
     if (!items.length || this.fails >= MAX_FAILS || this.failed.size >= items.length) { this.finishSoon(); return; }
     const item = this.o.media.next(this.o.playlistId())!;
     this.item = item;
-    this.range = playRange(item, this.o.rand ?? Math.random);
+    this.range = playRange(item, this.o.rand ?? Math.random, this.o.maxItemSec());
     const v = this.o.video;
     v.setAttribute('src', `${this.o.media.url(item.file)}#t=${this.range.start}`);
     this.lastTime = v.currentTime;

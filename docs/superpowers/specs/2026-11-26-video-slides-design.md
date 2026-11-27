@@ -162,6 +162,10 @@ everything to VP9 WebM; the slide plays from `/media/`). Calls made for this pla
 - `slides/video/`, self-timed. Settings: `itemsPerVisit` (number, default 1, 1–20), `overlay`
   (boolean, default off), `overlayRole` (sensor role, default `gpuTemp`), `playlist` (placeholder,
   `main`).
+- **Duration caps each video (Jon's call, 2026-11-27)**: the slide's Duration ("Each video plays up
+  to" on the Slides page) is the longest one video plays, counted from its start point. A video whose
+  own end comes sooner stops there. The visit still ends after `itemsPerVisit` videos. Before this,
+  the Duration of a video slide did nothing.
 - **Shared cursor**: one "next item" position per playlist, shared by every video slide instance in
   the display, kept in memory and in `localStorage` so it survives reloads. Items added or removed
   keep the cursor on the same video where possible.

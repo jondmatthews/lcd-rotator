@@ -102,6 +102,7 @@ const video: SlideModule = {
       video: el, sched, media: ctx.media,
       playlistId: () => ctx.media.resolve(playlistSetting(settings.playlist)),
       itemsPerVisit: () => itemsSetting(settings.itemsPerVisit),
+      maxItemSec: () => ctx.durationSec(),
       isPaused: () => ctx.isPaused(),
       onDone: () => ctx.done(),
       log: ctx.log,

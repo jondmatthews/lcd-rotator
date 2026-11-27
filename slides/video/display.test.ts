@@ -19,7 +19,7 @@ function mount(o: { thumb?: boolean; settings?: Record<string, unknown>; items?:
   const ctx = {
     settings: o.settings ?? {}, prefs, now: () => new Date(2026, 10, 26, 21, 5).getTime(),
     sensors: { value: () => null, onChange: () => () => {} }, sensor: () => null,
-    api: async () => new Response(), done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
+    api: async () => new Response(), durationSec: () => 30, done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
     media, thumb: o.thumb ?? false, isPaused: () => false,
   } as unknown as SlideContext;
   const m = slide.mount(root, ctx);
@@ -91,7 +91,7 @@ test('switching the slide to a playlist that has videos clears the "No videos ye
   media.setPlaylists([{ id: 'main', name: 'Main', items: [] }, { id: 'pcats', name: 'Cats', items: [item('A')] }]);
   const ctx = {
     settings: {}, prefs, now: () => 0, sensors: { value: () => null, onChange: () => () => {} }, sensor: () => null,
-    api: async () => new Response(), done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
+    api: async () => new Response(), durationSec: () => 30, done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
     media, thumb: false, isPaused: () => false,
   } as unknown as SlideContext;
   const m = slide.mount(root, ctx);
