@@ -18,7 +18,7 @@
     "pretest": "npm run -s gen:slides",
     "pretypecheck": "npm run -s gen:slides",
     "build:control": "node scripts/build-control.mjs",
-    "image": "container build -t lcd-rotator:latest .",
+    "image": "scripts/build-image.sh",
     "service:install": "scripts/service/install.sh",
     "deploy": "npm run image && launchctl kickstart -k gui/$(id -u)/local.lcd-rotator"
   },

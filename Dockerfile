@@ -1,5 +1,5 @@
 # LCD Rotator server as a Linux container (Apple `container` on the Mac mini today; Docker on an x86 host later).
-# Build: container build -t lcd-rotator .   (npm run deploy builds and restarts it)
+# Build: npm run image (scripts/build-image.sh builds from a clean copy of HEAD); npm run deploy builds and restarts it.
 FROM node:26-slim
 
 # ffmpeg (with libvpx VP9) for conversions; curl + CA certs to fetch yt-dlp.
