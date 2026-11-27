@@ -17,6 +17,7 @@ const CSS = `
               font-family: var(--font); font-size: 52px; font-weight: var(--num-weight); color: var(--fg);
               font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.9); }
 .vs-overlay .vs-temp { color: var(--accent); }
+.vs [hidden] { display: none; }   /* the display:flex rules above would otherwise beat [hidden] */
 `;
 
 const ITEMS_MIN = 1;

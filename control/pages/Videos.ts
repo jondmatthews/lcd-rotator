@@ -35,7 +35,10 @@ export function modeSummary(v: VideoInfo): string {
 
 export const pollInterval = (videos: VideoInfo[]): number => (videos.some((v) => WORKING.has(v.status)) ? 1000 : 10_000);
 
-const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
+const size = (b: number) => {
+  const mb = b / 1024 ** 2;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : mb >= 10 ? `${Math.round(mb)} MB` : `${mb.toFixed(1)} MB`;
+};
 
 function browserPlaysVp9(): boolean {
   try { return document.createElement('video').canPlayType('video/webm; codecs="vp9"') !== ''; } catch { return false; }
@@ -125,7 +128,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     ${(notice || list.error) && html`<${Notice} kind=${notice?.kind ?? 'error'}>${notice?.text ?? explain(list.error!)}<//>`}
 
     <section class="card" aria-label="Add a video">
-      <div class="card-head"><h2 class="card-title">Add a video</h2></div>
+      <div class="card-head"><span class="eyebrow">Add a video</span></div>
       <div class="add-video">
         <label class="btn">
           <${Icon} name="plus" size=${18} />Upload a file
@@ -142,7 +145,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
     </section>
 
     <section class="card flush" aria-label="Playlist">
-      <div class="card-head"><h2 class="card-title">Playlist</h2><span class="faint">${videos.length ? `${videos.length} video${videos.length === 1 ? '' : 's'}` : ''}</span></div>
+      <div class="card-head"><span class="eyebrow">Playlist</span><span class="faint">${videos.length ? `${videos.length} video${videos.length === 1 ? '' : 's'}` : ''}</span></div>
       ${data && !videos.length && html`<${Empty} title="No videos yet">Upload a clip or paste a YouTube link. Then add a Video slide on the Slides page.<//>`}
       <div class="rows">
         ${videos.map((v, i) => {
