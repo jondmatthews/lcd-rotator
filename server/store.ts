@@ -7,6 +7,7 @@ import {
 } from '../shared/protocol.ts';
 import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
 import { DEFAULT_THEME, isTheme, THEMES, type Theme } from '../shared/themes.ts';
+import { videoMethods, videoTables, type VideoStore } from './store-videos.ts';
 
 export class StoreError extends Error {}
 /** A save based on an older config version (someone else saved in between). */
@@ -17,7 +18,7 @@ export class StoreMissing extends StoreError {}
 /** map = what the LCD uses (effective); chosen = Jon's explicit picks (null = use the recommendation). */
 export interface SensorState { map: SensorMap; chosen: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
 
-export interface Store {
+export interface Store extends VideoStore {
   getConfig(): DisplayConfig;
   setSlides(slides: SlideInstance[], expectedVersion?: number): DisplayConfig;
   patchPrefs(p: Partial<Prefs>): DisplayConfig;
@@ -39,7 +40,7 @@ export interface Store {
   close(): void;
 }
 
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = '3';
 
 const MIN_DURATION_SEC = 3;
 const MAX_DURATION_SEC = 86_400;
@@ -116,6 +117,7 @@ export function openStore(dbPath: string): Store {
       putMeta.run('version', '1');
     });
   }
+  videoTables(db);   // v2 -> v3: videos and playlists (new tables only)
   // v1 -> v2: sensor roles, hidden devices and the last catalog. Slides and prefs are untouched.
   if (meta('schema') !== SCHEMA_VERSION) {
     tx(() => {
@@ -126,6 +128,9 @@ export function openStore(dbPath: string): Store {
     });
   }
   if (meta('slidesVersion') === undefined) putMeta.run('slidesVersion', meta('version') ?? '1');
+  const videos = videoMethods(db, {
+    tx, bump, meta, putMeta: (k, v) => { putMeta.run(k, v); }, errors: { StoreError, StoreConflict, StoreMissing },
+  });
   let liveCatalog: SensorInfo[] | null = null;   // in-memory only; see setLiveCatalog
   const json = <T>(key: string, fallback: T): T => {
     const v = meta(key);
@@ -146,7 +151,7 @@ export function openStore(dbPath: string): Store {
       slidesVersion: Number(meta('slidesVersion')),
       sensorMap: effectiveMap(chosen(), catalogNow()),
       backgrounds: normalizeBackgrounds(json<unknown>('backgrounds', {})),
-      playlists: [],
+      playlists: videos.playlists(),
     };
   }
   const putBackgrounds = (theme: Theme, bg: Background | null) => {
@@ -155,6 +160,7 @@ export function openStore(dbPath: string): Store {
   };
 
   return {
+    ...videos,
     getConfig,
     setSlides(slides, expectedVersion) {
       const valid = validateSlides(slides);
