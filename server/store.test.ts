@@ -115,7 +115,7 @@ test('migrates a v1 database (keeps slides and prefs, adds sensor state)', () =>
   assert.deepEqual(s2.getSensorState().hiddenDevices, []);
   s2.close();
   const check = new DatabaseSync(db);
-  assert.equal((check.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string }).value, '2');
+  assert.equal((check.prepare("SELECT value FROM meta WHERE key = 'schema'").get() as { value: string }).value, '3');   // v1 migrates all the way to the current schema
   check.close();
 });
 
