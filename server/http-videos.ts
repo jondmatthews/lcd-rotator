@@ -1,0 +1,157 @@
+// The Videos API, streamed uploads and /media/videos/. Writes go through http.ts's same-origin check first.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import type http from 'node:http';
+import path from 'node:path';
+import type { Hub } from './hub.ts';
+import type { Store } from './store.ts';
+import { StoreConflict } from './store.ts';
+import { ClientGone, HttpError, readJson, sendJson } from './http-util.ts';
+import { sendMediaFile } from './media-file.ts';
+import { videoDirs, type VideoJobs } from './video-jobs.ts';
+import { readHead, sniffVideo } from './video-tools.ts';
+import { isYoutubeUrl } from './ytdlp.ts';
+import { MEDIA_FILE_RE, VIDEO_ID_RE } from '../shared/videos.ts';
+
+export const MAX_UPLOAD = 4 * 1024 ** 3;
+
+export interface VideoRouteDeps {
+  store: Store;
+  jobs: VideoJobs;
+  hub: Hub;
+  dataDir: string;
+  /** yt-dlp's version (cached; null when it can't run) and whether it's the server's own copy */
+  ytdlpInfo(): Promise<{ version: string | null; managed: boolean }>;
+  updateYtdlp(): Promise<string>;
+}
+
+/** Stream a request body to a new temp file. Rejects HttpError 413 past `max`, ClientGone if the client leaves. */
+export function receiveUpload(req: http.IncomingMessage, res: http.ServerResponse, tmpDir: string, max: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, 'video too large (4 GB max)')); return; }
+    fs.mkdirSync(tmpDir, { recursive: true });
+    const file = path.join(tmpDir, `upload-${crypto.randomBytes(6).toString('hex')}`);
+    const out = fs.createWriteStream(file);
+    let size = 0, done = false;
+    const fail = (e: Error) => {
+      if (done) return;
+      done = true;
+      req.unpipe(out);
+      out.destroy();
+      fs.rmSync(file, { force: true });
+      reject(e);
+    };
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > max) { fail(new HttpError(413, 'video too large (4 GB max)')); req.resume(); }
+    });
+    req.on('aborted', () => fail(new ClientGone()));
+    req.on('error', () => fail(new ClientGone()));
+    res.on('close', () => { if (!res.writableFinished) fail(new ClientGone()); });
+    out.on('error', (e) => fail(e));
+    out.on('finish', () => {
+      if (done) return;
+      if (!req.complete) { fail(new ClientGone()); return; }
+      done = true;
+      resolve(file);
+    });
+    req.pipe(out);
+  });
+}
+
+function dirBytes(dir: string): number {
+  let n = 0;
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    try { n += fs.statSync(path.join(dir, f)).size; } catch { /* removed meanwhile */ }
+  }
+  return n;
+}
+
+/** Handles the request if it's a videos route; false otherwise. */
+export async function handleVideos(req: http.IncomingMessage, res: http.ServerResponse, url: URL, d: VideoRouteDeps): Promise<boolean> {
+  const { store, jobs, hub } = d;
+  const dirs = videoDirs(d.dataDir);
+  const method = req.method ?? 'GET';
+  const p = url.pathname;
+
+  if ((method === 'GET' || method === 'HEAD') && p.startsWith('/media/videos/')) {
+    let name: string;
+    try { name = decodeURIComponent(p.slice('/media/videos/'.length)); } catch { throw new HttpError(404, 'not found'); }
+    if (!MEDIA_FILE_RE.test(name)) throw new HttpError(404, 'not found');
+    sendMediaFile(req, res, path.join(dirs.media, name), name.endsWith('.webm') ? 'video/webm' : 'image/jpeg');
+    return true;
+  }
+
+  const list = async () => ({
+    videos: store.listVideos(), playlistVersion: store.playlistVersion(), active: jobs.active(),
+    disk: { videosBytes: dirBytes(dirs.media), sourcesBytes: dirBytes(dirs.sources) }, ytdlp: await d.ytdlpInfo(),
+  });
+
+  if (p === '/api/videos') {
+    if (method === 'GET') { sendJson(res, 200, await list()); return true; }
+    if (method !== 'POST') throw new HttpError(405, 'method not allowed');
+    if ((req.headers['content-type'] ?? '').startsWith('application/json')) {
+      const body = await readJson(req) as { url?: unknown } | null;
+      const link = typeof body?.url === 'string' ? body.url.trim() : '';
+      if (!isYoutubeUrl(link)) throw new HttpError(400, 'paste a YouTube link (https://www.youtube.com/… or https://youtu.be/…)');
+      sendJson(res, 201, { video: jobs.addYoutube(link) });
+      return true;
+    }
+    const file = await receiveUpload(req, res, dirs.tmp, MAX_UPLOAD);
+    const container = sniffVideo(readHead(file));
+    if (!container) { fs.rmSync(file, { force: true }); throw new HttpError(415, "that file isn't a video this can convert (MP4, MOV, WebM, MKV, AVI or MPEG-TS)"); }
+    let name = '';
+    try { name = decodeURIComponent(String(req.headers['x-filename'] ?? '')); } catch { /* keep it nameless */ }
+    sendJson(res, 201, { video: jobs.addUpload(file, name, container) });
+    return true;
+  }
+
+  const order = /^\/api\/playlists\/([a-z0-9-]+)\/order$/.exec(p);
+  if (order && method === 'PUT') {
+    const body = await readJson(req) as { videoIds?: unknown; expectedVersion?: unknown } | null;
+    if (!Array.isArray(body?.videoIds) || typeof body?.expectedVersion !== 'number') throw new HttpError(400, 'body must be {videoIds, expectedVersion}');
+    try {
+      store.setPlaylistOrder(order[1]!, body.videoIds as string[], body.expectedVersion);
+    } catch (e) {
+      if (e instanceof StoreConflict) throw new HttpError(409, 'the playlist changed elsewhere', await list());
+      throw e;
+    }
+    hub.broadcastConfig();
+    sendJson(res, 200, await list());
+    return true;
+  }
+
+  if (p === '/api/yt-dlp/update' && method === 'POST') {
+    sendJson(res, 200, { version: await d.updateYtdlp() });
+    return true;
+  }
+
+  const one = /^\/api\/videos\/([^/]+)(\/cancel|\/retry)?$/.exec(p);
+  if (!one) return false;
+  const id = one[1]!;
+  if (!VIDEO_ID_RE.test(id) || !store.getVideo(id)) throw new HttpError(404, `no video "${id}"`);
+  const action = `${method} ${one[2] ?? ''}`;
+  switch (action) {
+    case 'PATCH ': {
+      const { video, refit } = store.patchVideo(id, await readJson(req));
+      if (refit) jobs.reconvert(id);
+      hub.broadcastConfig();
+      sendJson(res, 200, { video: store.getVideo(id) ?? video });
+      return true;
+    }
+    case 'DELETE ':
+      jobs.remove(id);
+      sendJson(res, 200, { ok: true });
+      return true;
+    case 'POST /cancel':
+      jobs.cancel(id);
+      sendJson(res, 200, { video: store.getVideo(id) });
+      return true;
+    case 'POST /retry':
+      jobs.retry(id);
+      sendJson(res, 200, { video: store.getVideo(id) });
+      return true;
+    default:
+      throw new HttpError(405, 'method not allowed');
+  }
+}
