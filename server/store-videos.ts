@@ -8,10 +8,19 @@ import { PLAY_DEFAULTS, validateVideoPatch, type VideoFit, type VideoInfo, type 
 export const MAIN_PLAYLIST = { id: 'main', name: 'Main' } as const;
 
 export interface VideoStore {
-  addVideo(v: { title: string; source: 'upload' | 'youtube'; sourceUrl: string | null }): VideoInfo;
+  /** Into the given playlist (default Main), at the end. */
+  addVideo(v: { title: string; source: 'upload' | 'youtube'; sourceUrl: string | null; playlistId?: string }): VideoInfo;
   getVideo(id: string): VideoInfo | null;
-  /** In the main playlist's order. */
-  listVideos(): VideoInfo[];
+  /** One playlist's videos in order; with no id, every video (playlist by playlist). */
+  listVideos(playlistId?: string): VideoInfo[];
+  listPlaylists(): { id: string; name: string; count: number }[];
+  createPlaylist(name: string): { id: string; name: string };
+  renamePlaylist(id: string, name: string): void;
+  /** Removes the playlist and its videos' rows (not Main). Returns those videos' ids so the caller can delete files. */
+  deletePlaylist(id: string): string[];
+  /** Move a video to the end of another playlist. */
+  moveVideo(videoId: string, playlistId: string): void;
+  playlistOf(videoId: string): string | null;
   /** Job state and progress. Never bumps the config version. */
   setVideoJob(id: string, s: { status: VideoStatus; progress?: number; error?: string | null }): void;
   /** A new converted file. Returns the files it replaces. Bumps the config version. */
@@ -51,8 +60,13 @@ export function videoTables(db: DatabaseSync): void {
       PRIMARY KEY (playlist_id, video_id)
     );
   `);
+  // Plan 3b: creation order, so playlists list Main first and then in the order they were made.
+  const cols = (db.prepare('PRAGMA table_info(playlists)').all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes('created_at')) db.exec('ALTER TABLE playlists ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
   db.prepare('INSERT OR IGNORE INTO playlists (id, name) VALUES (?, ?)').run(MAIN_PLAYLIST.id, MAIN_PLAYLIST.name);
 }
+
+export const PLAYLIST_NAME_MAX = 40;
 
 interface Row {
   id: string; title: string; source: string; source_url: string | null; status: string; progress: number; error: string | null;
@@ -78,7 +92,20 @@ export function videoMethods(db: DatabaseSync, d: Deps): VideoStore {
   const insertItem = db.prepare('INSERT INTO playlist_items (playlist_id, video_id, position) VALUES (?, ?, ?)');
   const setPos = db.prepare('UPDATE playlist_items SET position = ? WHERE playlist_id = ? AND video_id = ?');
   const playlistIds = db.prepare('SELECT video_id FROM playlist_items WHERE playlist_id = ?');
-  const playlistRows = db.prepare('SELECT id, name FROM playlists ORDER BY id');
+  const playlistRows = db.prepare('SELECT id, name FROM playlists ORDER BY created_at, rowid');
+  const selectAll = db.prepare(`SELECT v.* FROM playlist_items pi JOIN videos v ON v.id = pi.video_id
+    JOIN playlists p ON p.id = pi.playlist_id ORDER BY p.created_at, p.rowid, pi.position`);
+  const countIn = db.prepare('SELECT COUNT(*) AS n FROM playlist_items WHERE playlist_id = ?');
+  const playlistOfStmt = db.prepare('SELECT playlist_id FROM playlist_items WHERE video_id = ?');
+  const playlistName = (id: string) => (db.prepare('SELECT name FROM playlists WHERE id = ?').get(id) as { name: string } | undefined)?.name;
+  const checkName = (raw: unknown, except?: string): string => {
+    const name = typeof raw === 'string' ? raw.trim() : '';
+    if (name.length < 1 || name.length > PLAYLIST_NAME_MAX) throw new StoreError(`playlist names are 1–${PLAYLIST_NAME_MAX} characters`);
+    const clash = (playlistRows.all() as { id: string; name: string }[]).find((p) => p.id !== except && p.name.toLowerCase() === name.toLowerCase());
+    if (clash) throw new StoreError(`there's already a playlist called "${clash.name}"`);
+    return name;
+  };
+  const mustPlaylist = (id: string) => { if (!hasPlaylist.get(id)) throw new StoreMissing(`no playlist "${id}"`); };
   const hasPlaylist = db.prepare('SELECT 1 FROM playlists WHERE id = ?');
 
   if (d.meta('playlistVersion') === undefined) d.putMeta('playlistVersion', '1');
@@ -105,18 +132,61 @@ export function videoMethods(db: DatabaseSync, d: Deps): VideoStore {
   });
 
   return {
-    addVideo({ title, source, sourceUrl }) {
+    addVideo({ title, source, sourceUrl, playlistId = MAIN_PLAYLIST.id }) {
+      mustPlaylist(playlistId);
       const id = newId();
       const p = PLAY_DEFAULTS;
       d.tx(() => {
         insert.run(id, title, source, sourceUrl, p.mode, p.startSec, p.endSec, p.playSec, p.random ? 1 : 0, Date.now());
-        insertItem.run(MAIN_PLAYLIST.id, id, (maxPos.get(MAIN_PLAYLIST.id) as { p: number }).p + 1);
+        insertItem.run(playlistId, id, (maxPos.get(playlistId) as { p: number }).p + 1);
         bumpPlaylist();
       });
       return must(id);
     },
     getVideo: get,
-    listVideos: () => (selectOrdered.all(MAIN_PLAYLIST.id) as unknown as Row[]).map(toInfo),
+    listVideos: (playlistId) => ((playlistId === undefined ? selectAll.all() : selectOrdered.all(playlistId)) as unknown as Row[]).map(toInfo),
+    listPlaylists: () => (playlistRows.all() as { id: string; name: string }[])
+      .map((p) => ({ id: p.id, name: p.name, count: (countIn.get(p.id) as { n: number }).n })),
+    createPlaylist(raw) {
+      const name = checkName(raw);
+      let id: string;
+      do { id = `p${crypto.randomBytes(4).toString('hex')}`; } while (hasPlaylist.get(id));
+      d.tx(() => {
+        db.prepare('INSERT INTO playlists (id, name, created_at) VALUES (?, ?, ?)').run(id, name, Date.now());
+        bumpPlaylist();
+        d.bump();
+      });
+      return { id, name };
+    },
+    renamePlaylist(id, raw) {
+      mustPlaylist(id);
+      const name = checkName(raw, id);
+      d.tx(() => { db.prepare('UPDATE playlists SET name = ? WHERE id = ?').run(name, id); bumpPlaylist(); d.bump(); });
+    },
+    deletePlaylist(id) {
+      if (id === MAIN_PLAYLIST.id) throw new StoreError(`${playlistName(id) ?? 'Main'} can't be deleted`);
+      mustPlaylist(id);
+      const ids = (playlistIds.all(id) as { video_id: string }[]).map((r) => r.video_id);
+      d.tx(() => {
+        for (const vid of ids) db.prepare('DELETE FROM videos WHERE id = ?').run(vid);
+        db.prepare('DELETE FROM playlist_items WHERE playlist_id = ?').run(id);
+        db.prepare('DELETE FROM playlists WHERE id = ?').run(id);
+        bumpPlaylist();
+        d.bump();
+      });
+      return ids;
+    },
+    moveVideo(videoId, playlistId) {
+      must(videoId);
+      mustPlaylist(playlistId);
+      d.tx(() => {
+        db.prepare('UPDATE playlist_items SET playlist_id = ?, position = ? WHERE video_id = ?')
+          .run(playlistId, (maxPos.get(playlistId) as { p: number }).p + 1, videoId);
+        bumpPlaylist();
+        d.bump();
+      });
+    },
+    playlistOf: (videoId) => (playlistOfStmt.get(videoId) as { playlist_id: string } | undefined)?.playlist_id ?? null,
     setVideoJob(id, s) {
       const v = must(id);
       db.prepare('UPDATE videos SET status = ?, progress = ?, error = ? WHERE id = ?')
