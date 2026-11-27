@@ -25,8 +25,8 @@ async function setup(logLimit?: number, extra: Partial<Parameters<typeof createH
 
 interface TestClient { ws: WebSocket; messages: ServerMessage[]; send(m: ClientMessage): void; next(pred?: (m: ServerMessage) => boolean): Promise<ServerMessage> }
 
-async function connect(url: string, role?: Role): Promise<TestClient> {
-  const ws = new WebSocket(url);
+async function connect(url: string, role?: Role, o: { autoPong?: boolean } = {}): Promise<TestClient> {
+  const ws = new WebSocket(url, { autoPong: o.autoPong ?? true });
   const messages: ServerMessage[] = [];
   const waiters: { pred: (m: ServerMessage) => boolean; resolve: (m: ServerMessage) => void }[] = [];
   ws.on('message', (d) => {
@@ -252,4 +252,18 @@ test('device status with a videoId shows in current()', async () => {
   device.send({ ...status('v1'), videoId: '0123456789' });
   await until(() => hub.current()?.slideId === 'v1');
   assert.equal(hub.current()?.videoId, '0123456789');
+});
+
+test('heartbeat: a client that stops answering pings is dropped, and its status with it', async () => {
+  const { hub, url } = await setup(undefined, { heartbeatMs: 50 });
+  const dead = await connect(url, 'device', { autoPong: false });   // a half-open socket from an LCD that went away
+  dead.send(status('clock-1'));
+  await until(() => hub.current()?.slideId === 'clock-1');
+  const live = await connect(url, 'browser');
+  await until(() => hub.clients().length === 1, 1000);
+  assert.equal(hub.clients()[0]!.role, 'browser');
+  assert.equal(hub.current(), null);
+  await new Promise((r) => setTimeout(r, 200));   // several more rounds
+  assert.equal(hub.clients().length, 1, 'a client that answers stays');
+  assert.equal(live.ws.readyState, WebSocket.OPEN);
 });

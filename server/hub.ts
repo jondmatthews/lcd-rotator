@@ -26,11 +26,15 @@ export interface Hub {
   close(): void;
 }
 
+// heartbeatMs: every this often each client is pinged; one that didn't answer the previous ping is
+// dropped. Without it, an LCD that vanished without closing its socket (sleep, network drop) stays
+// listed, and its last status keeps being reported, until TCP gives up hours later.
 // currentDisplayVersion: when given, a display that says hello with a different (non-"dev")
 // version is told to reload so it picks up the current bundle (e.g. after running a cached copy).
 export function createHub(opts: {
   store: Store;
   logLimit?: number;
+  heartbeatMs?: number;
   currentDisplayVersion?: () => string | null;
   onCatalog?: (sensors: SensorInfo[], role: Role) => void;
 }): Hub {
@@ -59,7 +63,19 @@ export function createHub(opts: {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
   }
 
+  const alive = new WeakMap<WebSocket, boolean>();
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (alive.get(ws) === false) { ws.terminate(); continue; }   // 'close' follows and unregisters it
+      alive.set(ws, false);
+      try { ws.ping(); } catch { /* closing anyway */ }
+    }
+  }, opts.heartbeatMs ?? 30_000);
+  heartbeat.unref();
+
   wss.on('connection', (ws) => {
+    alive.set(ws, true);
+    ws.on('pong', () => alive.set(ws, true));
     ws.on('message', (data) => {
       const msg = parseClientMessage(String(data));
       const info = registered.get(ws);
@@ -139,6 +155,7 @@ export function createHub(opts: {
     sensorValues: () => ({ ...liveValues }),
     logs: (since) => (since === undefined ? [...logs] : logs.filter((l) => l.at > since)),
     close() {
+      clearInterval(heartbeat);
       for (const ws of wss.clients) ws.terminate();
       wss.close();
     },
