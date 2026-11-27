@@ -116,7 +116,13 @@ const video: SlideModule = {
       selfTimed: true,
       show() { visible = true; player.start(); startOverlay(); },
       hide() { visible = false; player.stop(); win.clearInterval(overlayTimer); },
-      update(s, p) { settings = s; prefs = p; if (visible) startOverlay(); },
+      update(s, p) {
+        const before = mine();
+        settings = s;
+        prefs = p;
+        empty.hidden = ctx.media.items(mine()).length > 0;
+        if (visible) { startOverlay(); if (mine() !== before) player.restart(); }   // a new playlist starts now
+      },
       destroy() { visible = false; offJump(); offChange(); player.stop(); win.clearInterval(overlayTimer); },
     };
   },
