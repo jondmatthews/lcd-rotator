@@ -28,10 +28,10 @@ function summarize(fields: SettingField[], settings: Record<string, unknown>): s
   }).filter(Boolean).join(' · ');
 }
 
-function Duration(p: { value: number; set(n: number): void }) {
+function Duration(p: { value: number; set(n: number): void; label?: string }) {
   const step = (d: number) => p.set(Math.min(MAX_DURATION_SEC, Math.max(MIN_DURATION_SEC, (Number.isFinite(p.value) ? p.value : 0) + d)));
   return html`<div class="field inline">
-    <span><span class="field-label">Show for</span><div class="field-hint">seconds</div></span>
+    <span><span class="field-label">${p.label ?? 'Show for'}</span><div class="field-hint">seconds</div></span>
     <span class="with-suffix">
       <span class="stepper">
         <button type="button" aria-label="5 seconds shorter" onClick=${() => step(-5)} disabled=${p.value <= MIN_DURATION_SEC}><${Icon} name="minus" size=${18} /></button>
@@ -146,7 +146,8 @@ export function Slides() {
               </label>
             </div>
             ${isOpen && html`<div class="slide-panel">
-              <${Duration} value=${s.durationSec} set=${(n: number) => patch(s.id, { durationSec: n })} />
+              <${Duration} value=${s.durationSec} set=${(n: number) => patch(s.id, { durationSec: n })}
+                label=${s.type === 'video' ? 'Each video plays up to' : undefined} />
               <${SettingsForm} fields=${t?.settings ?? []} value=${s.settings}
                 onChange=${(v: Record<string, unknown>) => patch(s.id, { settings: v })} geocode=${api.geocode} sensorOptions=${sensorOptions}
                 playlistOptions=${(base?.playlists ?? []).map((p) => ({ id: p.id, name: p.name }))} />
