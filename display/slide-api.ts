@@ -1,5 +1,6 @@
 // The contract every slide type implements. See slides/README.md.
 import type { Logger } from './log.ts';
+import type { MediaApi } from './media.ts';
 import type { Prefs, SensorRole } from '../shared/protocol.ts';
 
 export type SettingKind = 'text' | 'number' | 'boolean' | 'select' | 'sensor' | 'location' | 'playlist' | 'duration';
@@ -26,6 +27,12 @@ export interface SlideContext {
   done(): void;
   log: Logger;
   now(): number;
+  /** Playlists, the shared "next video" cursor and media URLs (the video slide). */
+  media: MediaApi;
+  /** true in a theme card's preview on the control page: keep it light (no video playback). */
+  thumb: boolean;
+  /** Rotation is paused: a self-timed slide should keep going rather than finish. */
+  isPaused(): boolean;
 }
 
 export interface MountedSlide {

@@ -32,6 +32,7 @@ export function Now() {
   const pos = inst ? enabled.findIndex((x) => x.id === inst.id) : -1;
   const upNext = pos >= 0 && enabled.length > 1 ? enabled[(pos + 1) % enabled.length] : undefined;
   const clock24h = s?.config.prefs.clock24h ?? false;
+  const playingTitle = cur?.videoId ? s?.config.playlists.flatMap((pl) => pl.items).find((x) => x.id === cur.videoId)?.title : undefined;
 
   const send = async (name: 'prev' | 'next' | 'pause' | 'resume') => {
     setBusy(true);
@@ -58,6 +59,7 @@ export function Now() {
         <span class=${`pill ${device ? 'ok' : 'bad'}`} data-testid="device"><span class="dot"></span>${device ? 'LCD connected' : 'LCD not connected'}</span>
       </div>
       <div class=${`hero-title ${cur?.slideId ? '' : 'dim'}`} data-testid="showing">${showing}</div>
+      ${playingTitle && html`<div class="hero-sub" data-testid="playing">Playing: ${playingTitle}</div>`}
       ${cur && html`<div class="hero-meta">
         ${cur.paused ? html`<span class="pill warn">Paused</span>` : html`<span>Rotating</span>`}
         ${pos >= 0 && html`<span class="sep">·</span><span class="num">${pos + 1} of ${enabled.length}</span>`}

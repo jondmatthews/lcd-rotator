@@ -1,0 +1,220 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createServer } from './http.ts';
+import { createHub } from './hub.ts';
+import { openStore, type Store } from './store.ts';
+import { loadConfig } from './config.ts';
+import { createVideoJobs, type JobTools, type VideoJobs } from './video-jobs.ts';
+import { VideoError } from './video-tools.ts';
+import type { VideoInfo } from '../shared/videos.ts';
+
+let cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const c of cleanup.reverse()) await c(); cleanup = []; });
+
+const MP4_HEAD = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypisom'), Buffer.alloc(100, 1)]);
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+/** Fake tools: "convert" writes bytes that depend on the framing, and can be held at a gate. */
+function fakeTools() {
+  let hold: Promise<void> | null = null;
+  let release = () => {};
+  const tools: Partial<JobTools> = {
+    async convert(_in, _c, out, o) {
+      if (hold) await hold;
+      if (o.signal?.aborted) throw new VideoError('cancelled');
+      fs.writeFileSync(out, `webm-${o.fit}`);
+      return { durationSec: 10, width: 1280, height: 720, fps: 30, codec: 'vp9' };
+    },
+    async makePoster(_w, jpg) { fs.writeFileSync(jpg, Buffer.from([0xff, 0xd8, 0xff, 0])); },
+    async download(_u, outDir) { const f = path.join(outDir, 'dl.mp4'); fs.writeFileSync(f, MP4_HEAD); return { file: f, title: 'YT' }; },
+  };
+  return { tools, holdNext() { hold = new Promise((r) => { release = r; }); }, release: () => { release(); hold = null; } };
+}
+
+async function setup(opts: { updateYtdlp?: () => Promise<string> } = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-httpv-'));
+  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0' }), widgetPackagePath: path.join(tmp, 'w'), controlIndexPath: path.join(tmp, 'i.html'),
+    controlDistDir: path.join(tmp, 'cd'), geocodeUrl: 'http://geo.test' };
+  const store = openStore(path.join(tmp, 'r.db'));
+  const hub = createHub({ store });
+  const fake = fakeTools();
+  const jobs: VideoJobs = createVideoJobs({ store, dataDir: tmp, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', tools: fake.tools, onConfigChange: () => hub.broadcastConfig(), log() {} });
+  const server = createServer({ config, store, hub, bundle: { current: () => null, onChange() {}, close() {} }, slideServers: new Map(), jobs,
+    updateYtdlp: opts.updateYtdlp });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  cleanup.push(async () => { jobs.close(); hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); store.close(); });
+  const port = (server.address() as AddressInfo).port;
+  return { base: `http://127.0.0.1:${port}`, port, store, jobs, tmp, fake };
+}
+
+const upload = (base: string, body: Buffer, name = 'Clip.mp4') =>
+  fetch(`${base}/api/videos`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-Filename': encodeURIComponent(name) }, body: new Uint8Array(body) });
+const postJson = (base: string, p: string, body: unknown, method = 'POST') =>
+  fetch(base + p, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const ls = (d: string) => (fs.existsSync(d) ? fs.readdirSync(d) : []);
+
+test('upload a video: 201 queued, original kept; it becomes ready and is served with ranges', async () => {
+  const { base, jobs, tmp } = await setup();
+  const r = await upload(base, MP4_HEAD, 'Holiday clip.mp4');
+  assert.equal(r.status, 201);
+  const { video } = await r.json() as { video: VideoInfo };
+  assert.equal(video.title, 'Holiday clip');
+  assert.ok(['queued', 'converting', 'ready'].includes(video.status));
+  await jobs.idle();
+  const list = await (await fetch(`${base}/api/videos`)).json() as { videos: VideoInfo[]; playlistVersion: number; active: unknown; disk: { videosBytes: number; sourcesBytes: number } };
+  assert.equal(list.videos[0]!.status, 'ready');
+  assert.equal(list.active, null);
+  assert.ok(list.disk.videosBytes > 0 && list.disk.sourcesBytes === MP4_HEAD.length);
+  assert.equal(typeof list.playlistVersion, 'number');
+  const media = await fetch(`${base}/media/videos/${list.videos[0]!.file}`, { headers: { Range: 'bytes=0-3' } });
+  assert.equal(media.status, 206);
+  assert.equal(media.headers.get('content-type'), 'video/webm');
+  assert.equal(await media.text(), 'webm');
+  const poster = await fetch(`${base}/media/videos/${list.videos[0]!.poster}`);
+  assert.equal(poster.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(ls(path.join(tmp, 'tmp')), []);
+});
+
+test('an upload that is not a video is 415 and leaves nothing behind', async () => {
+  const { base, tmp } = await setup();
+  const r = await upload(base, PNG, 'pic.png');
+  assert.equal(r.status, 415);
+  assert.deepEqual(ls(path.join(tmp, 'tmp')), []);
+  assert.deepEqual(((await (await fetch(`${base}/api/videos`)).json()) as { videos: unknown[] }).videos, []);
+});
+
+test('an upload declared over 4 GB is refused before reading it', async () => {
+  const { port } = await setup();
+  const status = await new Promise<number>((resolve, reject) => {
+    const req = http.request({ port, host: '127.0.0.1', method: 'POST', path: '/api/videos', headers: { 'Content-Type': 'video/mp4', 'Content-Length': '5000000000' } },
+      (res) => { res.resume(); resolve(res.statusCode!); });
+    req.on('error', reject);
+    req.write(MP4_HEAD);
+  });
+  assert.equal(status, 413);
+});
+
+test('an upload aborted halfway leaves no file, no video, and logs no error', async () => {
+  const { port, base, tmp } = await setup();
+  const errors: unknown[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a); };
+  try {
+    await new Promise<void>((resolve) => {
+      const sock = net.connect(port, '127.0.0.1', () => {
+        sock.write(`POST /api/videos HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: video/mp4\r\nContent-Length: 10000000\r\n\r\n`);
+        sock.write(Buffer.concat([MP4_HEAD, Buffer.alloc(1024 * 1024)]));
+        setTimeout(() => { sock.destroy(); resolve(); }, 150);
+      });
+    });
+    const end = Date.now() + 1000;
+    while (ls(path.join(tmp, 'tmp')).length && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(ls(path.join(tmp, 'tmp')), []);
+    assert.deepEqual(((await (await fetch(`${base}/api/videos`)).json()) as { videos: unknown[] }).videos, []);
+    assert.deepEqual(errors, []);
+  } finally { console.error = orig; }
+});
+
+test('YouTube links: only YouTube is accepted', async () => {
+  const { base, jobs } = await setup();
+  assert.equal((await postJson(base, '/api/videos', { url: 'https://evil.test/x' })).status, 400);
+  assert.equal((await postJson(base, '/api/videos', { nope: 1 })).status, 400);
+  const r = await postJson(base, '/api/videos', { url: 'https://youtu.be/abc' });
+  assert.equal(r.status, 201);
+  await jobs.idle();
+  const list = await (await fetch(`${base}/api/videos`)).json() as { videos: VideoInfo[] };
+  assert.equal(list.videos[0]!.title, 'YT');
+  assert.equal(list.videos[0]!.status, 'ready');
+});
+
+test('PATCH framing re-converts while the old file keeps playing', async () => {
+  const { base, store, jobs, fake } = await setup();
+  const { video } = await (await upload(base, MP4_HEAD)).json() as { video: VideoInfo };
+  await jobs.idle();
+  const old = store.getVideo(video.id)!.file;
+  fake.holdNext();
+  const r = await postJson(base, `/api/videos/${video.id}`, { fit: 'fill' }, 'PATCH');
+  assert.equal(r.status, 200);
+  assert.ok(['queued', 'converting'].includes(store.getVideo(video.id)!.status));
+  assert.equal(store.getConfig().playlists[0]!.items[0]!.file, old);
+  fake.release();
+  await jobs.idle();
+  assert.notEqual(store.getVideo(video.id)!.file, old);
+  assert.equal((await postJson(base, `/api/videos/${video.id}`, { playSec: 1 }, 'PATCH')).status, 400);
+  assert.equal((await postJson(base, '/api/videos/ffffffffff', { title: 'x' }, 'PATCH')).status, 404);
+});
+
+test('cancel, retry, delete', async () => {
+  const { base, store, jobs, fake } = await setup();
+  fake.holdNext();
+  const { video } = await (await upload(base, MP4_HEAD)).json() as { video: VideoInfo };
+  assert.equal((await fetch(`${base}/api/videos/${video.id}/cancel`, { method: 'POST' })).status, 200);
+  fake.release();
+  await jobs.idle();
+  assert.equal(store.getVideo(video.id)!.status, 'failed');
+  assert.equal((await fetch(`${base}/api/videos/${video.id}/retry`, { method: 'POST' })).status, 200);
+  await jobs.idle();
+  assert.equal(store.getVideo(video.id)!.status, 'ready');
+  assert.equal((await fetch(`${base}/api/videos/${video.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(store.getVideo(video.id), null);
+  assert.equal((await fetch(`${base}/api/videos/${video.id}`, { method: 'DELETE' })).status, 404);
+});
+
+test('playlist order: stale version is 409 with the current list', async () => {
+  const { base, jobs } = await setup();
+  const a = (await (await upload(base, MP4_HEAD, 'a.mp4')).json() as { video: VideoInfo }).video;
+  const b = (await (await upload(base, MP4_HEAD, 'b.mp4')).json() as { video: VideoInfo }).video;
+  await jobs.idle();
+  const { playlistVersion } = await (await fetch(`${base}/api/videos`)).json() as { playlistVersion: number };
+  const ok = await postJson(base, '/api/playlists/main/order', { videoIds: [b.id, a.id], expectedVersion: playlistVersion }, 'PUT');
+  assert.equal(ok.status, 200);
+  const stale = await postJson(base, '/api/playlists/main/order', { videoIds: [a.id, b.id], expectedVersion: playlistVersion }, 'PUT');
+  assert.equal(stale.status, 409);
+  const body = await stale.json() as { videos: VideoInfo[] };
+  assert.deepEqual(body.videos.map((v) => v.id), [b.id, a.id]);
+});
+
+test('media names are checked before touching disk', async () => {
+  const { base } = await setup();
+  for (const p of ['/media/videos/..%2Fr.db', '/media/videos/x.webm', '/media/videos/0123456789-abcdefabcdef.webm']) {
+    assert.equal((await fetch(base + p)).status, 404, p);
+  }
+});
+
+test('a write from another site is refused', async () => {
+  const { base } = await setup();
+  const r = await fetch(`${base}/api/videos`, { method: 'POST', headers: { Origin: 'http://evil.test', 'Content-Type': 'video/mp4' }, body: new Uint8Array(MP4_HEAD) });
+  assert.equal(r.status, 403);
+});
+
+test('playVideo needs an enabled video slide and a ready video', async () => {
+  const { base, store, jobs } = await setup();
+  const { video } = await (await upload(base, MP4_HEAD)).json() as { video: VideoInfo };
+  await jobs.idle();
+  const play = () => postJson(base, '/api/commands', { name: 'playVideo', videoId: video.id });
+  const none = await play();
+  assert.equal(none.status, 409);
+  assert.match((await none.json() as { error: string }).error, /Add a video slide on the Slides page first/);
+  const c = store.getConfig();
+  store.setSlides([...c.slides, { id: 'video-1', type: 'video', enabled: true, durationSec: 30, settings: {} }], c.slidesVersion);
+  assert.equal((await play()).status, 200);
+  const q = store.addVideo({ title: 'q', source: 'upload', sourceUrl: null });
+  assert.equal((await postJson(base, '/api/commands', { name: 'playVideo', videoId: q.id })).status, 409);
+});
+
+test('yt-dlp update reports the new version, or the error as 422', async () => {
+  const good = await setup({ updateYtdlp: async () => '2026.11.20' });
+  const r = await fetch(`${good.base}/api/yt-dlp/update`, { method: 'POST' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { version: '2026.11.20' });
+  const bad = await setup({ updateYtdlp: async () => { throw new VideoError("couldn't download yt-dlp (HTTP 404)"); } });
+  const r2 = await fetch(`${bad.base}/api/yt-dlp/update`, { method: 'POST' });
+  assert.equal(r2.status, 422);
+  assert.match((await r2.json() as { error: string }).error, /HTTP 404/);
+});

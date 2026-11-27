@@ -12,6 +12,7 @@ const cfg: DisplayConfig = {
   prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' },
   sensorMap: emptySensorMap(),
   backgrounds: { instrument: null, signal: null },
+  playlists: [],
 };
 const storage = () => new Window().localStorage as unknown as Storage;
 

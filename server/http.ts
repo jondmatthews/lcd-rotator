@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { AppConfig } from './config.ts';
+import { ClientGone, HttpError, readJson, sendJson } from './http-util.ts';
+import { handleVideos } from './http-videos.ts';
+import { createVideoJobs, type VideoJobs } from './video-jobs.ts';
+import { VideoError } from './video-tools.ts';
+import { downloadVideo, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion } from './ytdlp.ts';
 import type { BundleSource } from './bundle.ts';
 import type { Hub } from './hub.ts';
 import { StoreConflict, StoreError, StoreMissing, type Store } from './store.ts';
@@ -12,19 +17,12 @@ import { registry } from '../display/slides.generated.ts';
 import { choicesFor } from '../shared/sensor-roles.ts';
 import { parseCommand, SENSOR_ROLES, type Prefs, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 
-const MAX_BODY = 1024 * 1024;
 const MAX_IMAGE = 15 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CONTROL_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.map': 'application/json',
 };
-
-class HttpError extends Error {
-  status: number;
-  body?: Record<string, unknown>;
-  constructor(status: number, message: string, body?: Record<string, unknown>) { super(message); this.status = status; this.body = body; }
-}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -47,11 +45,6 @@ function crossSiteWrite(req: http.IncomingMessage): boolean {
   return origin !== `http://${host}` && origin !== `https://${host}`;
 }
 
-function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify(body));
-}
-
 function readBuffer(req: http.IncomingMessage, max: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
@@ -63,23 +56,6 @@ function readBuffer(req: http.IncomingMessage, max: number): Promise<Buffer> {
       chunks.push(c);
     });
     req.on('end', () => { if (size <= max) resolve(Buffer.concat(chunks)); });
-    req.on('error', reject);
-  });
-}
-
-function readJson(req: http.IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > MAX_BODY) { reject(new HttpError(413, 'body too large')); req.resume(); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => {
-      if (size > MAX_BODY) return;
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'invalid JSON')); }
-    });
     req.on('error', reject);
   });
 }
@@ -109,6 +85,10 @@ export interface ServerOpts {
   fetchImpl?: typeof fetch;
   /** background image normaliser (tests inject a fake; default: ffmpeg at config.ffmpegPath) */
   normalizeImage?: (b: Buffer) => Promise<Buffer>;
+  /** the video job queue (tests inject one with fake tools; default: real ffmpeg and yt-dlp) */
+  jobs?: VideoJobs;
+  /** install the latest yt-dlp into DATA_DIR/bin (tests inject a fake) */
+  updateYtdlp?: () => Promise<string>;
 }
 
 export function createServer(opts: ServerOpts): http.Server {
@@ -116,6 +96,25 @@ export function createServer(opts: ServerOpts): http.Server {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const normalizeImage = opts.normalizeImage ?? ((b: Buffer) => realNormalizeImage(b, { ffmpegPath: config.ffmpegPath }));
   const bgDir = path.join(config.dataDir, 'backgrounds');
+  const ytdlpBin = () => resolveYtdlp(config.dataDir, config.ytdlpPath);
+  const jobs = opts.jobs ?? createVideoJobs({
+    store, dataDir: config.dataDir, ffmpegPath: config.ffmpegPath, ffprobePath: config.ffprobePath,
+    tools: { download: (url, dir, o) => downloadVideo(url, dir, { bin: ytdlpBin(), ...o }) },
+    onConfigChange: () => hub.broadcastConfig(),
+  });
+  let ytdlpCached: Promise<{ version: string | null; managed: boolean }> | null = null;
+  const videoDeps = {
+    store, jobs, hub, dataDir: config.dataDir,
+    ytdlpInfo: () => (ytdlpCached ??= (async () => {
+      const bin = ytdlpBin();
+      return { version: await ytdlpVersion(bin), managed: bin === path.join(config.dataDir, 'bin', 'yt-dlp') };
+    })()),
+    async updateYtdlp() {
+      const v = await (opts.updateYtdlp ?? (() => realUpdateYtdlp(config.dataDir)))();
+      ytdlpCached = null;
+      return v;
+    },
+  };
   const removeBgFile = (file: string | null) => {
     if (file) fs.rmSync(path.join(bgDir, file), { force: true });
   };
@@ -199,6 +198,7 @@ export function createServer(opts: ServerOpts): http.Server {
       try { name = decodeURIComponent(url.pathname.slice('/media/backgrounds/'.length)); } catch { throw new HttpError(404, 'not found'); }
       return sendBackgroundFile(res, name);
     }
+    if (await handleVideos(req, res, url, videoDeps)) return;
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
     if (slideMatch) {
       const part = slideServers.get(slideMatch[1]!);
@@ -291,6 +291,10 @@ export function createServer(opts: ServerOpts): http.Server {
       case 'POST /api/commands': {
         const cmd = parseCommand(await readJson(req));
         if (!cmd) throw new HttpError(400, 'invalid command');
+        if (cmd.name === 'playVideo') {
+          if (!store.getConfig().slides.some((s) => s.enabled && s.type === 'video')) throw new HttpError(409, 'Add a video slide on the Slides page first');
+          if (!store.getVideo(cmd.videoId)?.file) throw new HttpError(409, "That video isn't ready to play yet");
+        }
         return sendJson(res, 200, { reached: hub.sendCommand(cmd) });
       }
       case 'GET /api/logs': {
@@ -307,12 +311,15 @@ export function createServer(opts: ServerOpts): http.Server {
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
     if (crossSiteWrite(req)) { sendJson(res, 403, { error: 'changes are only accepted from this server\'s own control page' }); req.resume(); return; }
     route(req, res).catch((e: unknown) => {
-      const status = e instanceof HttpError ? e.status : e instanceof StoreMissing ? 404 : e instanceof StoreError ? 400 : e instanceof ImageError ? 422 : 500;
+      if (e instanceof ClientGone) { res.destroy(); return; }   // e.g. an upload aborted halfway: no one to answer
+      const status = e instanceof HttpError ? e.status : e instanceof StoreMissing ? 404 : e instanceof StoreError ? 400
+        : e instanceof ImageError || e instanceof VideoError ? 422 : 500;
       if (status === 500) console.error(e);
       if (!res.headersSent) sendJson(res, status, { error: e instanceof Error ? e.message : String(e), ...(e instanceof HttpError ? e.body : {}) });
       else res.end();
     });
   });
+  if (!opts.jobs) server.on('close', () => jobs.close());
   server.on('upgrade', (req, socket, head) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();

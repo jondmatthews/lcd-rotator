@@ -220,3 +220,66 @@ test('interrupt target removed during the hold returns to the slide right away',
   sched.advance(60_000);
   assert.equal(shown.filter((x) => x === 'alert').length, 1);
 });
+
+// --- Plan 3 review fixes: done() must always reach the screen ---------------------------------------
+test('a lone self-timed slide that finishes at once is re-shown at most every 3 s (no tight loop)', () => {
+  const sched = new FakeScheduler();
+  const shown: (string | null)[] = [];
+  let r!: Rotation;
+  r = new Rotation(sched, (id) => { shown.push(id); if (id) sched.setTimeout(() => r.done(id), 0); });   // a visit that ends immediately
+  r.setSlides([selfT('v')]);
+  r.start();
+  sched.advance(1000);
+  assert.equal(shown.length, 1, `re-shown ${shown.length} times in 1 s`);
+  sched.advance(2100);
+  assert.equal(shown.length, 2);
+  sched.advance(3000);
+  assert.equal(shown.length, 3);
+});
+
+test('a lone self-timed slide that ran long enough moves on right away', () => {
+  const { sched, shown, r } = make([selfT('v')]);
+  r.start();
+  sched.advance(5000);
+  r.done('v');
+  assert.deepEqual(shown, ['v', 'v']);
+});
+
+test('with other slides, a quick done still moves on at once', () => {
+  const { shown, r } = make([selfT('v'), fixed('b')]);
+  r.start();
+  r.done('v');
+  assert.deepEqual(shown, ['v', 'b']);
+});
+
+test('done while paused is remembered: resume moves on', () => {
+  const { sched, shown, r } = make([selfT('v'), fixed('b')]);
+  r.start();
+  r.pause();
+  r.done('v');
+  sched.advance(60_000);
+  assert.deepEqual(shown, ['v']);
+  r.resume();
+  assert.deepEqual(shown, ['v', 'b']);
+});
+
+test('a remembered done is dropped once another slide is shown', () => {
+  const { shown, r } = make([selfT('v'), fixed('b'), fixed('c')]);
+  r.start();
+  r.pause();
+  r.done('v');
+  r.goto('c');
+  r.resume();
+  assert.deepEqual(shown, ['v', 'c']);
+});
+
+test('pausing during the lone-slide wait keeps the finished visit: resume shows it again', () => {
+  const { sched, shown, r } = make([selfT('v')]);
+  r.start();
+  r.done('v');            // finished at once: waits up to 3 s
+  r.pause();
+  sched.advance(10_000);
+  assert.deepEqual(shown, ['v']);
+  r.resume();
+  assert.deepEqual(shown, ['v', 'v']);
+});

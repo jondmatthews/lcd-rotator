@@ -27,7 +27,7 @@ async function mount(opts: { prefs?: Prefs; backgrounds?: Partial<Backgrounds>; 
   const calls: unknown[] = [];
   const state: State = {
     config: { version: 1, slidesVersion: 1, slides: [], prefs: opts.prefs ?? PREFS, sensorMap: {} as State['config']['sensorMap'],
-      backgrounds: { instrument: null, signal: null, ...opts.backgrounds } as Backgrounds },
+      backgrounds: { instrument: null, signal: null, ...opts.backgrounds } as Backgrounds, playlists: [] },
     clients: [], current: null, displayVersion: null,
   };
   const fake = {

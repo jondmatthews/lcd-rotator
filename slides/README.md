@@ -47,6 +47,13 @@ Rules:
 - **Sensors:** `ctx.sensor(role)` gives `{ value, units, name }` for the sensor Jon assigned to a role
   (`cpuTemp`, `cpuLoad`, `gpuTemp`, `gpuLoad`, `coolant`, `pump`) or `null` if none; values are strings.
   `ctx.sensors.onChange(cb)` fires at most once a second. Format with `shared/units.ts`.
+- **Videos:** `ctx.media` gives the playlists' playable videos (`items(id)`), the shared "next video"
+  (`peek(id)` looks, `next(id)` takes it and moves on), `url(file)` for a file under `/media/videos/`,
+  `playing(id | null)` to report what's on screen, and `onChange`/`onJump` (Play now) subscriptions.
+  See `slides/video/` for a full example.
+- **Previews and pause:** `ctx.thumb` is true in a theme card's preview on the control page: keep it
+  light (the video slide shows a poster there). `ctx.isPaused()` says the rotation is paused; a
+  self-timed slide should keep going instead of finishing.
 - **Never fetch other websites from the display.** The widget's network permissions are fixed when
   it's installed, so a new domain would force everyone to reinstall it. Put outside requests in your
   server part and call it through `ctx.api()`.

@@ -48,8 +48,9 @@ test('renders a control for each kind', () => {
   assert.equal(q('hold').type, 'number');
   assert.match(root.textContent ?? '', /seconds/);
   assert.ok([...q('temp').querySelectorAll('option')].some((o) => o.textContent === 'Coolant'));
-  assert.equal(q('list').disabled, true);
-  assert.match(root.textContent ?? '', /Plan 3|coming/i);
+  assert.equal(q('list').tagName, 'SELECT');
+  assert.equal(q('list').disabled, false);
+  assert.deepEqual([...q('list').querySelectorAll('option')].map((o) => [o.getAttribute('value'), o.textContent]), [['main', 'Main playlist']]);
 });
 
 test('reports changes with the whole updated value', async () => {

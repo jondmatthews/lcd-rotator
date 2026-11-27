@@ -27,7 +27,7 @@ test('log with data accepted', () => {
   assert.deepEqual(parseClientMessage(JSON.stringify(m)), m);
 });
 test('status with null slideId accepted', () => {
-  const m = { t: 'status', slideId: null, paused: false, fpsLimit: null };
+  const m = { t: 'status', slideId: null, paused: false, fpsLimit: null, videoId: null };
   assert.deepEqual(parseClientMessage(JSON.stringify(m)), m);
 });
 test('sensorCatalog with malformed sensor rejected', () => {
@@ -90,4 +90,42 @@ test('normalizeBackgrounds: null for every theme, drops malformed entries, keeps
   assert.deepEqual(normalizeBackgrounds({ signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 'x', blur: 3 } }), { instrument: null, signal: null });
   const ok = { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.2, blur: 3 };
   assert.deepEqual(normalizeBackgrounds({ signal: ok, neon: ok }), { instrument: null, signal: ok });
+});
+
+// --- Plan 3: video ---------------------------------------------------------
+import { normalizePlaylists } from './protocol.ts';
+
+test('parseCommand accepts playVideo with a videoId', () => {
+  assert.deepEqual(parseCommand({ name: 'playVideo', videoId: '0123456789' }), { name: 'playVideo', videoId: '0123456789' });
+});
+test('parseCommand rejects playVideo with an empty or non-string videoId', () => {
+  assert.equal(parseCommand({ name: 'playVideo', videoId: '' }), null);
+  assert.equal(parseCommand({ name: 'playVideo', videoId: 7 }), null);
+  assert.equal(parseCommand({ name: 'playVideo' }), null);
+});
+test('status without videoId (an older display) parses with videoId null', () => {
+  const m = parseClientMessage(JSON.stringify({ t: 'status', slideId: 'a', paused: false, fpsLimit: 5 }));
+  assert.deepEqual(m, { t: 'status', slideId: 'a', paused: false, fpsLimit: 5, videoId: null });
+});
+test('status with a string videoId keeps it; a non-string becomes null', () => {
+  const base = { t: 'status', slideId: 'a', paused: false, fpsLimit: 5 };
+  assert.equal((parseClientMessage(JSON.stringify({ ...base, videoId: 'abc' })) as { videoId: unknown }).videoId, 'abc');
+  assert.equal((parseClientMessage(JSON.stringify({ ...base, videoId: 5 })) as { videoId: unknown }).videoId, null);
+});
+
+const item = { id: '0123456789', title: 'Clip', file: '0123456789-abcdefabcdef.webm', poster: '0123456789-abcdefabcdef.jpg',
+  durationSec: 12.5, mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false };
+test('normalizePlaylists: a missing value (config cached before Plan 3) is []', () => {
+  assert.deepEqual(normalizePlaylists(undefined), []);
+  assert.deepEqual(normalizePlaylists('nope'), []);
+});
+test('normalizePlaylists keeps a valid playlist unchanged', () => {
+  const pl = [{ id: 'main', name: 'Main', items: [item] }];
+  assert.deepEqual(normalizePlaylists(pl), pl);
+});
+test('normalizePlaylists drops a malformed item and a malformed playlist', () => {
+  const { file: _f, ...noFile } = item;
+  assert.deepEqual(normalizePlaylists([{ id: 'main', name: 'Main', items: [noFile, item] }, { id: 5 }]),
+    [{ id: 'main', name: 'Main', items: [item] }]);
+  assert.deepEqual(normalizePlaylists([{ id: 'main', name: 'Main', items: [{ ...item, mode: 'loop' }] }])[0]!.items, []);
 });

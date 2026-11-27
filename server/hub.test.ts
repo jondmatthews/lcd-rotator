@@ -61,7 +61,7 @@ const until = async (cond: () => boolean, ms = 2000) => {
   while (!cond()) { if (Date.now() > end) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 10)); }
 };
 
-const status = (slideId: string) => ({ t: 'status', slideId, paused: false, fpsLimit: 5 } as const);
+const status = (slideId: string) => ({ t: 'status', slideId, paused: false, fpsLimit: 5, videoId: null } as const);
 const sensor = (id: string) => ({ id, device: 'D', name: 'N', type: 'temperature', kind: 'default', units: 'C', value: '1' });
 
 test('hello gets config', async () => {
@@ -244,4 +244,12 @@ test('live sensor values are kept from the device and ignored from the preview',
   await until(() => hub.sensorValues().a === '3');
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(hub.sensorValues(), { a: '3', b: '2' });
+});
+
+test('device status with a videoId shows in current()', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  device.send({ ...status('v1'), videoId: '0123456789' });
+  await until(() => hub.current()?.slideId === 'v1');
+  assert.equal(hub.current()?.videoId, '0123456789');
 });
