@@ -16,7 +16,8 @@ export interface JobTools {
 export interface ActiveJob { id: string; status: 'downloading' | 'converting'; progress: number }
 export interface VideoJobs {
   addUpload(tmpFile: string, name: string, container: Container, playlistId?: string): VideoInfo;
-  addYoutube(url: string, playlistId?: string): VideoInfo;
+  /** `title` (optional) is shown from the start and kept; without one the downloaded title replaces the link. */
+  addYoutube(url: string, playlistId?: string, title?: string): VideoInfo;
   cancel(id: string): void;
   retry(id: string): void;
   reconvert(id: string): void;
@@ -177,8 +178,9 @@ export function createVideoJobs(o: {
       enqueue(v.id);
       return v;
     },
-    addYoutube(url, playlistId) {
-      const v = store.addVideo({ title: url, source: 'youtube', sourceUrl: url, playlistId });
+    addYoutube(url, playlistId, title) {
+      // Until the download says otherwise the title is the link; a given title (a playlist import) is kept.
+      const v = store.addVideo({ title: title?.trim().slice(0, TITLE_MAX).trim() || url, source: 'youtube', sourceUrl: url, playlistId });
       enqueue(v.id);
       return v;
     },

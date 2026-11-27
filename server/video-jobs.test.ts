@@ -100,6 +100,24 @@ test('a YouTube link downloads, converts, and takes the video title', { skip }, 
   jobs.close();
 });
 
+test('addYoutube with a title starts with it and keeps it after download', { skip }, async () => {
+  const { store, jobs } = setup({ download: fakeDownload('YT') });
+  const v = jobs.addYoutube('https://www.youtube.com/watch?v=aaaaaaaaaaa', 'main', '  One  ');
+  assert.equal(v.title, 'One');
+  await jobs.idle();
+  assert.equal(store.getVideo(v.id)!.status, 'ready', store.getVideo(v.id)!.error ?? '');
+  assert.equal(store.getVideo(v.id)!.title, 'One');
+  jobs.close();
+});
+
+test('addYoutube: a blank title falls back to the link; a long one is cut to 120', async () => {
+  const { jobs } = setup({ download: async () => { throw new VideoError('Video unavailable'); } });
+  assert.equal(jobs.addYoutube('https://youtu.be/aaaaaaaaaaa', 'main', '   ').title, 'https://youtu.be/aaaaaaaaaaa');
+  assert.equal(jobs.addYoutube('https://youtu.be/bbbbbbbbbbb', 'main', 'x'.repeat(200)).title, 'x'.repeat(120));
+  await jobs.idle();
+  jobs.close();
+});
+
 test('a failed download shows its reason', async () => {
   const { store, jobs } = setup({ download: async () => { throw new VideoError('Video unavailable'); } });
   const v = jobs.addYoutube('https://youtu.be/abc');
