@@ -74,7 +74,7 @@ const video: SlideModule = {
     if (ctx.thumb) {
       const img = $('.vs-poster') as HTMLImageElement;
       const renderPoster = () => {
-        const next = ctx.media.peek(playlistSetting(settings.playlist));
+        const next = ctx.media.peek(ctx.media.resolve(playlistSetting(settings.playlist)));
         empty.hidden = next !== null;
         img.hidden = next === null;
         if (next) img.setAttribute('src', ctx.media.url(next.poster));
@@ -100,22 +100,29 @@ const video: SlideModule = {
     };
     const player = new VisitPlayer({
       video: el, sched, media: ctx.media,
-      playlistId: () => playlistSetting(settings.playlist),
+      playlistId: () => ctx.media.resolve(playlistSetting(settings.playlist)),
       itemsPerVisit: () => itemsSetting(settings.itemsPerVisit),
       isPaused: () => ctx.isPaused(),
       onDone: () => ctx.done(),
       log: ctx.log,
     });
-    const offJump = ctx.media.onJump((pl) => { if (visible && pl === playlistSetting(settings.playlist)) player.restart(); });
-    const offChange = ctx.media.onChange(() => { empty.hidden = ctx.media.items(playlistSetting(settings.playlist)).length > 0; });
-    empty.hidden = ctx.media.items(playlistSetting(settings.playlist)).length > 0;
+    const mine = () => ctx.media.resolve(playlistSetting(settings.playlist));
+    const offJump = ctx.media.onJump((pl) => { if (visible && pl === mine()) player.restart(); });
+    const offChange = ctx.media.onChange(() => { empty.hidden = ctx.media.items(mine()).length > 0; });
+    empty.hidden = ctx.media.items(mine()).length > 0;
 
     return {
       fps: 30,
       selfTimed: true,
       show() { visible = true; player.start(); startOverlay(); },
       hide() { visible = false; player.stop(); win.clearInterval(overlayTimer); },
-      update(s, p) { settings = s; prefs = p; if (visible) startOverlay(); },
+      update(s, p) {
+        const before = mine();
+        settings = s;
+        prefs = p;
+        empty.hidden = ctx.media.items(mine()).length > 0;
+        if (visible) { startOverlay(); if (mine() !== before) player.restart(); }   // a new playlist starts now
+      },
       destroy() { visible = false; offJump(); offChange(); player.stop(); win.clearInterval(overlayTimer); },
     };
   },

@@ -119,7 +119,37 @@ test('corrupt stored cursor is ignored', () => {
 });
 
 const slide = (id: string, type: string, enabled = true): SlideInstance => ({ id, type, enabled, durationSec: 30, settings: {} });
+const resolveIn = (known: string[]) => (id: string) => (known.includes(id) ? id : 'main');
 test('findVideoSlide: the first enabled video slide in rotation order', () => {
-  assert.equal(findVideoSlide([slide('c', 'clock-weather'), slide('v0', 'video', false), slide('v1', 'video'), slide('v2', 'video')])?.id, 'v1');
-  assert.equal(findVideoSlide([slide('c', 'clock-weather'), slide('v0', 'video', false)]), null);
+  const r = resolveIn(['main']);
+  assert.equal(findVideoSlide([slide('c', 'clock-weather'), slide('v0', 'video', false), slide('v1', 'video'), slide('v2', 'video')], 'main', r)?.id, 'v1');
+  assert.equal(findVideoSlide([slide('c', 'clock-weather'), slide('v0', 'video', false)], 'main', r), null);
+});
+
+// --- Plan 3b: multiple playlists ------------------------------------------------------------------
+const onPl = (id: string, playlist?: string): SlideInstance => ({ ...slide(id, 'video'), settings: playlist ? { playlist } : {} });
+test('findVideoSlide picks the first enabled slide playing that playlist; a deleted playlist counts as Main', () => {
+  const r = resolveIn(['main', 'p1']);
+  const slides = [onPl('a'), onPl('b', 'p1'), onPl('c', 'pgone')];
+  assert.equal(findVideoSlide(slides, 'p1', r)?.id, 'b');
+  assert.equal(findVideoSlide(slides, 'main', r)?.id, 'a');
+  assert.equal(findVideoSlide([onPl('c', 'pgone')], 'main', r)?.id, 'c');
+  assert.equal(findVideoSlide([onPl('a')], 'p1', r), null);
+});
+
+test('resolve: a known playlist is itself, anything else is Main', () => {
+  const m = mk();
+  m.setPlaylists([...main('A'), { id: 'p1', name: 'Game day', items: [item('X')] }]);
+  assert.equal(m.resolve('p1'), 'p1');
+  assert.equal(m.resolve('pgone'), 'main');
+  assert.equal(m.resolve('main'), 'main');
+});
+
+test('each playlist keeps its own place', () => {
+  const m = mk();
+  m.setPlaylists([...main('A', 'B'), { id: 'p1', name: 'Game day', items: [item('X'), item('Y')] }]);
+  assert.equal(m.next('main')?.id, 'A');
+  assert.equal(m.next('p1')?.id, 'X');
+  assert.equal(m.next('main')?.id, 'B');
+  assert.equal(m.next('p1')?.id, 'Y');
 });

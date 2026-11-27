@@ -15,7 +15,11 @@ export interface LogEntry { at: number; role: Role; level: 'debug' | 'info' | 'w
 export interface SensorsState { catalog: SensorInfo[]; map: SensorMap; hiddenDevices: string[]; choices: Record<SensorRole, RoleChoices> }
 export interface Place { name: string; admin1: string; country: string; lat: number; lon: number }
 
+export interface PlaylistInfo { id: string; name: string; count: number }
 export interface VideosState {
+  /** the playlist these videos belong to, and every playlist */
+  playlist: string;
+  playlists: PlaylistInfo[];
   videos: VideoInfo[];
   playlistVersion: number;
   active: { id: string; status: 'downloading' | 'converting'; progress: number } | null;
@@ -51,12 +55,13 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
   }
 
   /** XHR so the page can show upload progress (fetch can't report it). */
-  function upload(file: File, onProgress: (f: number) => void): Promise<{ video: VideoInfo }> {
+  function upload(file: File, onProgress: (f: number) => void, playlist = 'main'): Promise<{ video: VideoInfo }> {
     return new Promise((resolve, reject) => {
       const x = new XMLHttpRequest();
       x.open('POST', `${base}/api/videos`);
       x.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
       x.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+      x.setRequestHeader('X-Playlist', playlist);
       x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
       x.onerror = () => reject(new ApiError(0, "can't reach the server (upload failed)"));
       x.onload = () => {
@@ -70,14 +75,19 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
   }
 
   return {
-    listVideos: () => call<VideosState>('GET', '/api/videos'),
+    listVideos: (playlist = 'main') => call<VideosState>('GET', `/api/videos?playlist=${encodeURIComponent(playlist)}`),
     uploadVideo: upload,
-    addYoutube: (url: string) => call<{ video: VideoInfo }>('POST', '/api/videos', { url }),
+    addYoutube: (url: string, playlist = 'main') => call<{ video: VideoInfo }>('POST', '/api/videos', { url, playlist }),
+    createPlaylist: (name: string) => call<{ playlist: { id: string; name: string } }>('POST', '/api/playlists', { name }),
+    renamePlaylist: (id: string, name: string) => call<{ playlists: PlaylistInfo[] }>('PATCH', `/api/playlists/${id}`, { name }),
+    deletePlaylist: (id: string) => call<{ playlists: PlaylistInfo[] }>('DELETE', `/api/playlists/${id}`),
+    moveVideo: (id: string, playlistId: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/move`, { playlistId }),
     patchVideo: (id: string, p: VideoPatch) => call<{ video: VideoInfo }>('PATCH', `/api/videos/${id}`, p),
     deleteVideo: (id: string) => call<{ ok: true }>('DELETE', `/api/videos/${id}`),
     cancelVideo: (id: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/cancel`),
     retryVideo: (id: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/retry`),
-    setVideoOrder: (videoIds: string[], expectedVersion: number) => call<VideosState>('PUT', '/api/playlists/main/order', { videoIds, expectedVersion }),
+    setVideoOrder: (videoIds: string[], expectedVersion: number, playlist = 'main') =>
+      call<VideosState>('PUT', `/api/playlists/${encodeURIComponent(playlist)}/order`, { videoIds, expectedVersion }),
     updateYtdlp: () => call<{ version: string }>('POST', '/api/yt-dlp/update'),
     playVideo: (videoId: string) => call<{ reached: number }>('POST', '/api/commands', { name: 'playVideo', videoId }),
     getState: () => call<State>('GET', '/api/state'),

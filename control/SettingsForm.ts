@@ -12,6 +12,8 @@ interface Props {
   onChange(v: Record<string, unknown>): void;
   geocode?: (q: string) => Promise<Place[]>;
   sensorOptions?: SensorOption[];
+  /** the playlists a Video slide can play */
+  playlistOptions?: { id: string; name: string }[];
 }
 
 const placeLabel = (p: Place) => [p.name, p.admin1].filter(Boolean).join(', ');
@@ -77,9 +79,13 @@ export function SettingsForm(props: Props) {
       case 'location':
         return null;   // rendered as its own field below
       case 'playlist':
-        // One playlist for now; more can be listed here later.
-        return html`<select data-key=${f.key} value="main" onChange=${(e: Event) => set(f.key, (e.target as HTMLSelectElement).value)}>
-          <option value="main" selected>Main playlist</option></select>`;
+      {
+        const opts = props.playlistOptions?.length ? props.playlistOptions : [{ id: 'main', name: 'Main playlist' }];
+        // A playlist that was deleted plays Main, so show Main.
+        const cur = opts.some((o) => o.id === v) ? v : 'main';
+        return html`<select data-key=${f.key} value=${cur} onChange=${(e: Event) => set(f.key, (e.target as HTMLSelectElement).value)}>
+          ${opts.map((o) => html`<option value=${o.id} selected=${o.id === cur}>${o.name}</option>`)}</select>`;
+      }
     }
   };
 

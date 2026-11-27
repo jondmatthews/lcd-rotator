@@ -168,3 +168,75 @@ test('an existing (pre-video) database keeps its slides and prefs and gains an e
   assert.equal(s2.listVideos().length, 1);
   s2.close();
 });
+
+// --- Plan 3b: multiple playlists ------------------------------------------------------------------
+test('playlists: create, rename, list with counts; Main first', () => {
+  const s = openStore(tmpDb());
+  const p = s.createPlaylist('  Game day ');
+  assert.match(p.id, /^p[0-9a-f]{8}$/);
+  assert.equal(p.name, 'Game day');
+  s.addVideo({ ...upload('A'), playlistId: p.id });
+  assert.deepEqual(s.listPlaylists(), [{ id: 'main', name: 'Main', count: 0 }, { id: p.id, name: 'Game day', count: 1 }]);
+  s.renamePlaylist('main', 'Chill');
+  assert.equal(s.listPlaylists()[0]!.name, 'Chill');
+  assert.deepEqual(s.getConfig().playlists.map((x) => x.name), ['Chill', 'Game day']);
+  s.close();
+});
+
+test('playlist names: 1-40 characters, unique ignoring case', () => {
+  const s = openStore(tmpDb());
+  s.createPlaylist('Game day');
+  assert.throws(() => s.createPlaylist('game DAY'), StoreError);
+  assert.throws(() => s.createPlaylist('   '), StoreError);
+  assert.throws(() => s.createPlaylist('x'.repeat(41)), StoreError);
+  assert.throws(() => s.renamePlaylist('main', 'GAME day'), StoreError);
+  s.renamePlaylist('main', 'main');   // renaming to its own name (any case) is fine
+  assert.throws(() => s.renamePlaylist('pffffffff', 'x'), StoreMissing);
+  s.close();
+});
+
+test('deletePlaylist: Main is refused; another removes its videos and returns their ids', () => {
+  const s = openStore(tmpDb());
+  const p = s.createPlaylist('Game day');
+  const a = s.addVideo({ ...upload('A'), playlistId: p.id });
+  const b = s.addVideo(upload('B'));
+  assert.throws(() => s.deletePlaylist('main'), StoreError);
+  assert.throws(() => s.deletePlaylist('pffffffff'), StoreMissing);
+  const v0 = s.getConfig().version;
+  assert.deepEqual(s.deletePlaylist(p.id), [a.id]);
+  assert.equal(s.getVideo(a.id), null);
+  assert.deepEqual(s.listVideos().map((v) => v.id), [b.id]);
+  assert.deepEqual(s.listPlaylists().map((x) => x.id), ['main']);
+  assert.ok(s.getConfig().version > v0);
+  s.close();
+});
+
+test('moveVideo appends to the other playlist; playlistOf follows it', () => {
+  const s = openStore(tmpDb());
+  const p = s.createPlaylist('Game day');
+  const x = s.addVideo({ ...upload('X'), playlistId: p.id });
+  const a = s.addVideo(upload('A'));
+  s.setVideoOutput(a.id, output(1));
+  assert.equal(s.playlistOf(a.id), 'main');
+  const v0 = s.getConfig().version;
+  s.moveVideo(a.id, p.id);
+  assert.equal(s.playlistOf(a.id), p.id);
+  assert.deepEqual(s.listVideos(p.id).map((v) => v.id), [x.id, a.id]);
+  assert.deepEqual(s.listVideos('main'), []);
+  assert.ok(s.getConfig().version > v0);
+  assert.deepEqual(s.getConfig().playlists.find((pl) => pl.id === p.id)!.items.map((i) => i.id), [a.id]);
+  assert.throws(() => s.moveVideo(a.id, 'pffffffff'), StoreMissing);
+  assert.throws(() => s.moveVideo('ffffffffff', 'main'), StoreMissing);
+  s.close();
+});
+
+test('listVideos() with no playlist lists every video; addVideo into an unknown playlist is refused', () => {
+  const s = openStore(tmpDb());
+  const p = s.createPlaylist('Game day');
+  const a = s.addVideo(upload('A'));
+  const b = s.addVideo({ ...upload('B'), playlistId: p.id });
+  assert.deepEqual(s.listVideos().map((v) => v.id).sort(), [a.id, b.id].sort());
+  assert.deepEqual(s.listVideos('main').map((v) => v.id), [a.id]);
+  assert.throws(() => s.addVideo({ ...upload('C'), playlistId: 'pffffffff' }), StoreMissing);
+  s.close();
+});

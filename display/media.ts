@@ -8,6 +8,8 @@ export interface MediaApi {
   /** The video that plays now; the one after it becomes next. */
   next(playlistId: string): PlayItem | null;
   url(file: string): string;
+  /** The playlist a slide set to `id` plays: itself if it exists, otherwise Main (its playlist was deleted). */
+  resolve(id: string): string;
   /** What's on screen (null: no video). Reported in the display's status. */
   playing(videoId: string | null): void;
   onChange(cb: () => void): () => void;
@@ -23,9 +25,12 @@ export interface Media extends MediaApi {
 const KEY = 'rotator.videoCursor';
 interface Cursor { nextId: string | null; nextIndex: number }
 
-/** The video slide "Play now" goes to: the first enabled one in rotation order. */
-export function findVideoSlide(slides: SlideInstance[]): SlideInstance | null {
-  return slides.find((s) => s.enabled && s.type === 'video') ?? null;
+/** The playlist a video slide is set to (Main when unset). */
+export const playlistSetting = (s: SlideInstance): string => (typeof s.settings.playlist === 'string' && s.settings.playlist ? s.settings.playlist : 'main');
+
+/** The video slide "Play now" goes to: the first enabled one, in rotation order, that plays this playlist. */
+export function findVideoSlide(slides: SlideInstance[], playlistId: string, resolve: (id: string) => string): SlideInstance | null {
+  return slides.find((s) => s.enabled && s.type === 'video' && resolve(playlistSetting(s)) === playlistId) ?? null;
 }
 
 export function createMedia(o: { serverUrl: string; storage: Storage | null; onPlaying(videoId: string | null): void }): Media {
@@ -84,6 +89,7 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
       return true;
     },
     url: (file) => `${o.serverUrl}/media/videos/${encodeURIComponent(file)}`,
+    resolve: (id) => (lists.has(id) ? id : 'main'),
     playing(videoId) {
       if (videoId === current) return;
       current = videoId;

@@ -82,3 +82,22 @@ test('overlay: hidden by default; when on it shows the time and a dash for an un
   assert.equal(ov.hidden, true);
   on.m.destroy();
 });
+
+test('switching the slide to a playlist that has videos clears the "No videos yet" card', () => {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  win.document.body.appendChild(root as never);
+  const media = createMedia({ serverUrl: 'http://srv', storage: null, onPlaying() {} });
+  media.setPlaylists([{ id: 'main', name: 'Main', items: [] }, { id: 'pcats', name: 'Cats', items: [item('A')] }]);
+  const ctx = {
+    settings: {}, prefs, now: () => 0, sensors: { value: () => null, onChange: () => () => {} }, sensor: () => null,
+    api: async () => new Response(), done() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
+    media, thumb: false, isPaused: () => false,
+  } as unknown as SlideContext;
+  const m = slide.mount(root, ctx);
+  const empty = root.querySelector('.vs-empty') as HTMLElement;
+  assert.equal(empty.hidden, false);
+  m.update({ playlist: 'pcats' }, prefs);
+  assert.equal(empty.hidden, true);
+  m.destroy();
+});

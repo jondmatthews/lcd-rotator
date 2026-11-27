@@ -200,7 +200,7 @@ test('playVideo needs an enabled video slide and a ready video', async () => {
   const play = () => postJson(base, '/api/commands', { name: 'playVideo', videoId: video.id });
   const none = await play();
   assert.equal(none.status, 409);
-  assert.match((await none.json() as { error: string }).error, /Add a video slide on the Slides page first/);
+  assert.match((await none.json() as { error: string }).error, /Add a Video slide for Main first/);
   const c = store.getConfig();
   store.setSlides([...c.slides, { id: 'video-1', type: 'video', enabled: true, durationSec: 30, settings: {} }], c.slidesVersion);
   assert.equal((await play()).status, 200);
@@ -217,4 +217,94 @@ test('yt-dlp update reports the new version, or the error as 422', async () => {
   const r2 = await fetch(`${bad.base}/api/yt-dlp/update`, { method: 'POST' });
   assert.equal(r2.status, 422);
   assert.match((await r2.json() as { error: string }).error, /HTTP 404/);
+});
+
+// --- Plan 3b: multiple playlists ------------------------------------------------------------------
+type ListBody = { videos: VideoInfo[]; playlists: { id: string; name: string; count: number }[]; playlist: string };
+const listOf = async (base: string, pl?: string) => (await (await fetch(`${base}/api/videos${pl ? `?playlist=${pl}` : ''}`)).json()) as ListBody;
+const newPlaylist = async (base: string, name: string) => (await (await postJson(base, '/api/playlists', { name })).json() as { playlist: { id: string } }).playlist.id;
+
+test('the list names the playlists and shows one (Main by default); an unknown one is 404', async () => {
+  const { base } = await setup();
+  const l = await listOf(base);
+  assert.equal(l.playlist, 'main');
+  assert.deepEqual(l.playlists, [{ id: 'main', name: 'Main', count: 0 }]);
+  assert.equal((await fetch(`${base}/api/videos?playlist=pffffffff`)).status, 404);
+});
+
+test('create a playlist; uploads and links go into the playlist named', async () => {
+  const { base, jobs } = await setup();
+  const r = await postJson(base, '/api/playlists', { name: 'Game day' });
+  assert.equal(r.status, 201);
+  const id = (await r.json() as { playlist: { id: string } }).playlist.id;
+  const up = await fetch(`${base}/api/videos`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-Filename': 'a.mp4', 'X-Playlist': id }, body: new Uint8Array(MP4_HEAD) });
+  assert.equal(up.status, 201);
+  assert.equal((await postJson(base, '/api/videos', { url: 'https://youtu.be/abc', playlist: id })).status, 201);
+  await jobs.idle();
+  assert.equal((await listOf(base, id)).videos.length, 2);
+  assert.equal((await listOf(base)).videos.length, 0);
+  assert.equal((await fetch(`${base}/api/videos`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-Playlist': 'pffffffff' }, body: new Uint8Array(MP4_HEAD) })).status, 404);
+  assert.equal((await postJson(base, '/api/playlists', { name: 'game DAY' })).status, 400);
+});
+
+test('rename a playlist', async () => {
+  const { base } = await setup();
+  const id = await newPlaylist(base, 'Game day');
+  assert.equal((await postJson(base, `/api/playlists/${id}`, { name: 'Sundays' }, 'PATCH')).status, 200);
+  assert.equal((await listOf(base)).playlists[1]!.name, 'Sundays');
+  assert.equal((await postJson(base, '/api/playlists/main', { name: 'sundays' }, 'PATCH')).status, 400);
+});
+
+test('deleting a playlist while one of its videos converts cancels the job and removes everything; Main stays', async () => {
+  const { base, store, jobs, fake, tmp } = await setup();
+  const id = await newPlaylist(base, 'Game day');
+  fake.holdNext();
+  const up = await fetch(`${base}/api/videos`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-Filename': 'a.mp4', 'X-Playlist': id }, body: new Uint8Array(MP4_HEAD) });
+  const { video } = await up.json() as { video: VideoInfo };
+  assert.equal((await fetch(`${base}/api/playlists/${id}`, { method: 'DELETE' })).status, 200);
+  fake.release();
+  await jobs.idle();
+  assert.equal(store.getVideo(video.id), null);
+  assert.deepEqual((await listOf(base)).playlists.map((p) => p.id), ['main']);
+  assert.deepEqual(ls(path.join(tmp, 'sources')), []);
+  assert.deepEqual(ls(path.join(tmp, 'media/videos')), []);
+  assert.deepEqual(ls(path.join(tmp, 'tmp')), []);
+  assert.equal((await fetch(`${base}/api/playlists/main`, { method: 'DELETE' })).status, 400);
+});
+
+test('move a video to another playlist', async () => {
+  const { base, jobs } = await setup();
+  const id = await newPlaylist(base, 'Game day');
+  const { video } = await (await upload(base, MP4_HEAD)).json() as { video: VideoInfo };
+  await jobs.idle();
+  assert.equal((await postJson(base, `/api/videos/${video.id}/move`, { playlistId: id })).status, 200);
+  assert.deepEqual((await listOf(base, id)).videos.map((v) => v.id), [video.id]);
+  assert.equal((await postJson(base, `/api/videos/${video.id}/move`, { playlistId: 'pffffffff' })).status, 404);
+});
+
+test('play now needs a Video slide for that video\'s playlist and names it otherwise', async () => {
+  const { base, store, jobs } = await setup();
+  const id = await newPlaylist(base, 'Game day');
+  const up = await fetch(`${base}/api/videos`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-Filename': 'a.mp4', 'X-Playlist': id }, body: new Uint8Array(MP4_HEAD) });
+  const { video } = await up.json() as { video: VideoInfo };
+  await jobs.idle();
+  const c = store.getConfig();
+  store.setSlides([...c.slides, { id: 'video-1', type: 'video', enabled: true, durationSec: 30, settings: {} }], c.slidesVersion);
+  const r = await postJson(base, '/api/commands', { name: 'playVideo', videoId: video.id });
+  assert.equal(r.status, 409);
+  assert.match((await r.json() as { error: string }).error, /Add a Video slide for Game day first/);
+  const c2 = store.getConfig();
+  store.setSlides([...c2.slides, { id: 'video-2', type: 'video', enabled: true, durationSec: 30, settings: { playlist: id } }], c2.slidesVersion);
+  assert.equal((await postJson(base, '/api/commands', { name: 'playVideo', videoId: video.id })).status, 200);
+});
+
+test('a slide whose playlist was deleted counts as Main for play now', async () => {
+  const { base, store, jobs } = await setup();
+  const gone = await newPlaylist(base, 'Old');
+  const { video } = await (await upload(base, MP4_HEAD)).json() as { video: VideoInfo };
+  await jobs.idle();
+  const c = store.getConfig();
+  store.setSlides([...c.slides, { id: 'video-1', type: 'video', enabled: true, durationSec: 30, settings: { playlist: gone } }], c.slidesVersion);
+  await fetch(`${base}/api/playlists/${gone}`, { method: 'DELETE' });
+  assert.equal((await postJson(base, '/api/commands', { name: 'playVideo', videoId: video.id })).status, 200);
 });

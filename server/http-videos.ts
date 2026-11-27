@@ -82,27 +82,32 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     return true;
   }
 
-  const list = async () => ({
-    videos: store.listVideos(), playlistVersion: store.playlistVersion(), active: jobs.active(),
+  const playlistIds = () => store.listPlaylists().map((pl) => pl.id);
+  const mustPlaylist = (id: string) => { if (!playlistIds().includes(id)) throw new HttpError(404, `no playlist "${id}"`); return id; };
+  const list = async (playlist = 'main') => ({
+    playlist, playlists: store.listPlaylists(),
+    videos: store.listVideos(playlist), playlistVersion: store.playlistVersion(), active: jobs.active(),
     disk: { videosBytes: dirBytes(dirs.media), sourcesBytes: dirBytes(dirs.sources) }, ytdlp: await d.ytdlpInfo(),
   });
 
   if (p === '/api/videos') {
-    if (method === 'GET') { sendJson(res, 200, await list()); return true; }
+    if (method === 'GET') { sendJson(res, 200, await list(mustPlaylist(url.searchParams.get('playlist') ?? 'main'))); return true; }
     if (method !== 'POST') throw new HttpError(405, 'method not allowed');
     if ((req.headers['content-type'] ?? '').startsWith('application/json')) {
-      const body = await readJson(req) as { url?: unknown } | null;
+      const body = await readJson(req) as { url?: unknown; playlist?: unknown } | null;
+      const playlist = mustPlaylist(typeof body?.playlist === 'string' ? body.playlist : 'main');
       const link = typeof body?.url === 'string' ? body.url.trim() : '';
       if (!isYoutubeUrl(link)) throw new HttpError(400, 'paste a link to a single YouTube video (https://www.youtube.com/watch?v=… or https://youtu.be/…)');
-      sendJson(res, 201, { video: jobs.addYoutube(link) });
+      sendJson(res, 201, { video: jobs.addYoutube(link, playlist) });
       return true;
     }
+    const playlist = mustPlaylist(typeof req.headers['x-playlist'] === 'string' && req.headers['x-playlist'] ? req.headers['x-playlist'] : 'main');
     const file = await receiveUpload(req, res, dirs.tmp, MAX_UPLOAD);
     const container = sniffVideo(readHead(file));
     if (!container) { fs.rmSync(file, { force: true }); throw new HttpError(415, "that file isn't a video this can convert (MP4, MOV, WebM, MKV, AVI or MPEG-TS)"); }
     let name = '';
     try { name = decodeURIComponent(String(req.headers['x-filename'] ?? '')); } catch { /* keep it nameless */ }
-    sendJson(res, 201, { video: jobs.addUpload(file, name, container) });
+    sendJson(res, 201, { video: jobs.addUpload(file, name, container, playlist) });
     return true;
   }
 
@@ -113,11 +118,33 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     try {
       store.setPlaylistOrder(order[1]!, body.videoIds as string[], body.expectedVersion);
     } catch (e) {
-      if (e instanceof StoreConflict) throw new HttpError(409, 'the playlist changed elsewhere', await list());
+      if (e instanceof StoreConflict) throw new HttpError(409, 'the playlist changed elsewhere', await list(order[1]!));
       throw e;
     }
     hub.broadcastConfig();
-    sendJson(res, 200, await list());
+    sendJson(res, 200, await list(order[1]!));
+    return true;
+  }
+
+  if (p === '/api/playlists' && method === 'POST') {
+    const body = await readJson(req) as { name?: unknown } | null;
+    const playlist = store.createPlaylist(body?.name as string);
+    hub.broadcastConfig();
+    sendJson(res, 201, { playlist });
+    return true;
+  }
+  const pl = /^\/api\/playlists\/([a-z0-9]+)$/.exec(p);
+  if (pl && (method === 'PATCH' || method === 'DELETE')) {
+    const id = mustPlaylist(pl[1]!);
+    if (method === 'PATCH') {
+      store.renamePlaylist(id, ((await readJson(req)) as { name?: unknown } | null)?.name as string);
+    } else {
+      if (id === 'main') throw new HttpError(400, "the first playlist can't be deleted");
+      for (const v of store.listVideos(id)) jobs.remove(v.id);   // cancels jobs and deletes files
+      store.deletePlaylist(id);
+    }
+    hub.broadcastConfig();
+    sendJson(res, 200, { playlists: store.listPlaylists() });
     return true;
   }
 
@@ -126,7 +153,7 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     return true;
   }
 
-  const one = /^\/api\/videos\/([^/]+)(\/cancel|\/retry)?$/.exec(p);
+  const one = /^\/api\/videos\/([^/]+)(\/cancel|\/retry|\/move)?$/.exec(p);
   if (!one) return false;
   const id = one[1]!;
   if (!VIDEO_ID_RE.test(id) || !store.getVideo(id)) throw new HttpError(404, `no video "${id}"`);
@@ -147,6 +174,13 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
       jobs.cancel(id);
       sendJson(res, 200, { video: store.getVideo(id) });
       return true;
+    case 'POST /move': {
+      const body = await readJson(req) as { playlistId?: unknown } | null;
+      store.moveVideo(id, mustPlaylist(typeof body?.playlistId === 'string' ? body.playlistId : ''));
+      hub.broadcastConfig();
+      sendJson(res, 200, { video: store.getVideo(id) });
+      return true;
+    }
     case 'POST /retry':
       jobs.retry(id);
       sendJson(res, 200, { video: store.getVideo(id) });
