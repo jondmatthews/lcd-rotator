@@ -8,6 +8,8 @@ export interface Scheduler {
 }
 export interface RotationSlide { id: string; durationMs: number; selfTimed: boolean }
 export const SELF_TIMED_CAP_MS = 600_000;
+/** A lone self-timed slide that finishes sooner than this waits it out before showing itself again. */
+export const MIN_SELF_VISIT_MS = 3000;
 const MAX_TIMER_MS = 2 ** 31 - 1;   // browsers fire longer setTimeout delays immediately
 
 export class Rotation {
@@ -22,6 +24,8 @@ export class Rotation {
   private returnTo: string | null = null;   // set while an interrupt is holding
   private interruptId: string | null = null;
   private shownNull = false;
+  private shownAt = 0;
+  private pendingDone: string | null = null;   // a self-timed slide finished while paused: move on at resume
 
   constructor(sched: Scheduler, onShow: (id: string | null) => void) {
     this.sched = sched;
@@ -75,7 +79,11 @@ export class Rotation {
   resume(): void {
     if (!this.isPaused) return;
     this.isPaused = false;
-    if (this.interruptId === null) this.armTimer();
+    if (this.interruptId !== null) return;
+    const finished = this.pendingDone !== null && this.pendingDone === this.slides[this.index]?.id;
+    this.pendingDone = null;
+    if (finished) this.step(1);
+    else this.armTimer();
   }
 
   next(): void { this.step(1); }
@@ -104,9 +112,18 @@ export class Rotation {
   }
 
   done(id: string): void {
-    if (this.isPaused || this.interruptId !== null) return;
+    if (this.interruptId !== null) return;
     const cur = this.slides[this.index];
     if (!cur || cur.id !== id || !cur.selfTimed) return;
+    if (this.isPaused) { this.pendingDone = id; return; }
+    // Alone in the rotation and finished almost at once (nothing to play): don't re-show in a tight loop.
+    const early = MIN_SELF_VISIT_MS - (this.sched.now() - this.shownAt);
+    if (this.slides.length === 1 && early > 0) {
+      this.clearTimer();
+      this.pendingDone = id;   // a pause during the wait still moves on at resume
+      this.timer = this.sched.setTimeout(() => { this.timer = null; this.step(1); }, early);
+      return;
+    }
     this.step(1);
   }
 
@@ -125,6 +142,8 @@ export class Rotation {
       return;
     }
     this.shownNull = false;
+    this.pendingDone = null;
+    this.shownAt = this.sched.now();
     this.onShow(this.slides[i]!.id);
     this.armTimer();
   }
