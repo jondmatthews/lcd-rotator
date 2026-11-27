@@ -65,3 +65,13 @@ test('background calls: raw upload body, PATCH sliders, DELETE; server errors be
   assert.deepEqual([calls[2]!.url, calls[2]!.init?.method], ['/api/backgrounds/signal', 'DELETE']);
   await assert.rejects(api.putBackground('instrument', blob), (e: unknown) => e instanceof ApiError && e.status === 415 && /JPEG, PNG or WebP/.test(e.message));
 });
+
+test('YouTube playlist preview and import post JSON to their routes', async () => {
+  const { f, calls } = fakeFetch(() => new Response('{}'));
+  const api = createApi(f);
+  await api.previewYoutubePlaylist('https://www.youtube.com/playlist?list=PLx1', 'p1');
+  await api.importYoutubePlaylist({ videos: [{ id: 'aaaaaaaaaaa', title: 'One' }], newPlaylist: 'Road trip' });
+  assert.deepEqual(calls.map((c) => `${c.init?.method} ${c.url}`), ['POST /api/youtube-playlists/preview', 'POST /api/youtube-playlists/import']);
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), { url: 'https://www.youtube.com/playlist?list=PLx1', playlist: 'p1' });
+  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), { videos: [{ id: 'aaaaaaaaaaa', title: 'One' }], newPlaylist: 'Road trip' });
+});

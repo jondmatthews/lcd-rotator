@@ -59,3 +59,22 @@ test('Escape and a backdrop tap cancel; a tap inside the dialog does not', async
   q('.modal-backdrop')!.click();
   assert.deepEqual(calls, ['cancel', 'cancel']);
 });
+
+test('ConfirmDialog with extra shows three buttons and confirmDisabled disables confirm', async () => {
+  const win = new Window();
+  Object.assign(globalThis, { document: win.document, window: win, Event: win.Event, KeyboardEvent: win.KeyboardEvent });
+  const root = win.document.createElement('div');
+  win.document.body.appendChild(root);
+  const calls: string[] = [];
+  render(html`<${ConfirmDialog} open=${true} title="Add?" confirmLabel="Add 0 videos" confirmDisabled=${true}
+    extra=${{ label: 'Just this video', onClick: () => calls.push('extra') }}
+    onConfirm=${() => calls.push('confirm')} onCancel=${() => calls.push('cancel')} />`, root as any);
+  cleanup.push(async () => { render(null, root as any); await win.happyDOM.close(); });
+  await tick(150);
+  const buttons = [...root.querySelectorAll('.modal-actions button')].map((b) => b.textContent?.trim());
+  assert.deepEqual(buttons, ['Cancel', 'Just this video', 'Add 0 videos']);
+  const confirm = root.querySelector('[data-confirm]') as unknown as HTMLButtonElement;
+  assert.equal(confirm.disabled, true);
+  (root.querySelector('[data-extra]') as unknown as HTMLElement).click();
+  assert.deepEqual(calls, ['extra']);
+});

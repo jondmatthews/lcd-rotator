@@ -13,6 +13,8 @@ import { loadConfig } from './config.ts';
 import { createVideoJobs, type JobTools, type VideoJobs } from './video-jobs.ts';
 import { VideoError } from './video-tools.ts';
 import type { VideoInfo } from '../shared/videos.ts';
+import type { PlaylistListing } from './ytdlp.ts';
+import type { YtImportResult, YtPlaylistPreview } from '../shared/youtube.ts';
 
 let cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const c of cleanup.reverse()) await c(); cleanup = []; });
@@ -37,7 +39,7 @@ function fakeTools() {
   return { tools, holdNext() { hold = new Promise((r) => { release = r; }); }, release: () => { release(); hold = null; } };
 }
 
-async function setup(opts: { updateYtdlp?: () => Promise<string> } = {}) {
+async function setup(opts: { updateYtdlp?: () => Promise<string>; listYoutubePlaylist?: (listId: string) => Promise<PlaylistListing> } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-httpv-'));
   const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0' }), widgetPackagePath: path.join(tmp, 'w'), controlIndexPath: path.join(tmp, 'i.html'),
     controlDistDir: path.join(tmp, 'cd'), geocodeUrl: 'http://geo.test' };
@@ -46,7 +48,7 @@ async function setup(opts: { updateYtdlp?: () => Promise<string> } = {}) {
   const fake = fakeTools();
   const jobs: VideoJobs = createVideoJobs({ store, dataDir: tmp, ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', tools: fake.tools, onConfigChange: () => hub.broadcastConfig(), log() {} });
   const server = createServer({ config, store, hub, bundle: { current: () => null, onChange() {}, close() {} }, slideServers: new Map(), jobs,
-    updateYtdlp: opts.updateYtdlp });
+    updateYtdlp: opts.updateYtdlp, listYoutubePlaylist: opts.listYoutubePlaylist });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   cleanup.push(async () => { jobs.close(); hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); store.close(); });
   const port = (server.address() as AddressInfo).port;
@@ -307,4 +309,118 @@ test('a slide whose playlist was deleted counts as Main for play now', async () 
   store.setSlides([...c.slides, { id: 'video-1', type: 'video', enabled: true, durationSec: 30, settings: { playlist: gone } }], c.slidesVersion);
   await fetch(`${base}/api/playlists/${gone}`, { method: 'DELETE' });
   assert.equal((await postJson(base, '/api/commands', { name: 'playVideo', videoId: video.id })).status, 200);
+});
+
+// ---- YouTube playlist import
+
+const ytId = (n: number) => `v${String(n).padStart(10, '0')}`;
+const listingOf = (ids: string[], title = 'Road trip'): PlaylistListing =>
+  ({ title, unavailable: 0, entries: ids.map((id, i) => ({ id, title: `Song ${i + 1}`, durationSec: 60 })) });
+const preview = (base: string, url: string, playlist = 'main') => postJson(base, '/api/youtube-playlists/preview', { url, playlist });
+const importPl = (base: string, body: unknown) => postJson(base, '/api/youtube-playlists/import', body);
+
+test('playlist preview lists entries, marks ones already here, and builds nothing from the pasted text', async () => {
+  const asked: string[] = [];
+  const { base, jobs } = await setup({ listYoutubePlaylist: async (id) => { asked.push(id); return listingOf(['aaaaaaaaaaa', 'bbbbbbbbbbb']); } });
+  jobs.addYoutube('https://youtu.be/aaaaaaaaaaa', 'main');
+  await jobs.idle();
+  const r = await preview(base, 'https://www.youtube.com/watch?v=bbbbbbbbbbb&list=PLx1');
+  assert.equal(r.status, 200);
+  const p = await r.json() as YtPlaylistPreview;
+  assert.deepEqual(asked, ['PLx1']);
+  assert.equal(p.listId, 'PLx1');
+  assert.equal(p.title, 'Road trip');
+  assert.equal(p.videoId, 'bbbbbbbbbbb');
+  assert.equal(p.truncated, false);
+  assert.deepEqual(p.entries.map((e) => [e.id, e.here]), [['aaaaaaaaaaa', true], ['bbbbbbbbbbb', false]]);
+});
+
+test('preview keeps the first 100 and says truncated; duplicate entries appear once', async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => ytId(i));
+  const { base } = await setup({ listYoutubePlaylist: async () => listingOf([ids[0]!, ...ids, ids[0]!]) });
+  const p = await (await preview(base, 'https://www.youtube.com/playlist?list=PLx1')).json() as YtPlaylistPreview;
+  assert.equal(p.entries.length, 100);
+  assert.equal(p.truncated, true);
+  assert.equal(new Set(p.entries.map((e) => e.id)).size, 100);
+  assert.deepEqual(p.entries.slice(0, 2).map((e) => e.id), [ids[0], ids[1]]);
+});
+
+test('a second paste of a long playlist offers the next 100 not yet here (and still the first 100 for a new playlist)', async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => ytId(i));
+  const { base, store } = await setup({ listYoutubePlaylist: async () => listingOf(ids) });
+  for (const id of ids.slice(0, 100)) store.addVideo({ title: id, source: 'youtube', sourceUrl: `https://www.youtube.com/watch?v=${id}`, playlistId: 'main' });
+  const p = await (await preview(base, 'https://www.youtube.com/playlist?list=PLx1')).json() as YtPlaylistPreview;
+  assert.deepEqual(p.entries.filter((e) => !e.here).map((e) => e.id), ids.slice(100));
+  assert.deepEqual(p.entries.slice(0, 100).map((e) => e.id), ids.slice(0, 100));
+  assert.equal(p.truncated, false);
+});
+
+test('preview: Mix 400,a non-playlist link 400, unknown playlist 404, listing failure 422, nothing playable 422', async () => {
+  let listing: () => Promise<PlaylistListing> = async () => listingOf(['aaaaaaaaaaa']);
+  const { base } = await setup({ listYoutubePlaylist: () => listing() });
+  const mix = await preview(base, 'https://www.youtube.com/playlist?list=RDabc');
+  assert.equal(mix.status, 400);
+  assert.match((await mix.json() as { error: string }).error, /Mixes can't be added; open the playlist itself/);
+  assert.equal((await preview(base, 'https://youtu.be/aaaaaaaaaaa')).status, 400);
+  assert.equal((await preview(base, 'https://evil.test/playlist?list=PLx1')).status, 400);
+  assert.equal((await preview(base, 'https://www.youtube.com/playlist?list=PLx1', 'pnope0000')).status, 404);
+  listing = async () => { throw new VideoError('The playlist does not exist.'); };
+  const bad = await preview(base, 'https://www.youtube.com/playlist?list=PLx1');
+  assert.equal(bad.status, 422);
+  assert.match((await bad.json() as { error: string }).error, /does not exist/);
+  listing = async () => ({ title: 'Empty', unavailable: 3, entries: [] });
+  const none = await preview(base, 'https://www.youtube.com/playlist?list=PLx1');
+  assert.equal(none.status, 422);
+  assert.match((await none.json() as { error: string }).error, /no videos that can be added/);
+});
+
+test('import into the viewed playlist queues watch links in order with their titles, skipping ones already there', async () => {
+  const { base, jobs, store } = await setup();
+  jobs.addYoutube('https://youtu.be/bbbbbbbbbbb', 'main', 'Old');
+  const r = await importPl(base, { playlist: 'main', videos: [
+    { id: 'aaaaaaaaaaa', title: 'One' }, { id: 'bbbbbbbbbbb', title: 'Two' }, { id: 'ccccccccccc', title: 'Three' }, { id: 'aaaaaaaaaaa', title: 'One again' }] });
+  assert.equal(r.status, 201);
+  const res = await r.json() as YtImportResult;
+  assert.deepEqual(res, { playlist: { id: 'main', name: 'Main' }, added: 2, skipped: 2 });
+  await jobs.idle();
+  const vs = store.listVideos('main');
+  assert.deepEqual(vs.map((v) => v.title), ['Old', 'One', 'Three']);
+  assert.deepEqual(vs.slice(1).map((v) => v.sourceUrl), ['https://www.youtube.com/watch?v=aaaaaaaaaaa', 'https://www.youtube.com/watch?v=ccccccccccc']);
+});
+
+test('import into a new playlist names it after the YouTube playlist, with (2) on a clash', async () => {
+  const { base, store } = await setup();
+  store.createPlaylist('Road trip');
+  const r = await importPl(base, { newPlaylist: 'Road trip', videos: [{ id: 'aaaaaaaaaaa', title: 'One' }] });
+  assert.equal(r.status, 201);
+  const res = await r.json() as YtImportResult;
+  assert.equal(res.playlist.name, 'Road trip (2)');
+  assert.equal(res.added, 1);
+  assert.deepEqual(store.listVideos(res.playlist.id).map((v) => v.title), ['One']);
+});
+
+test('import refuses bad ids, an empty list, more than 100, and both or neither of playlist/newPlaylist', async () => {
+  const { base, store } = await setup();
+  const one = [{ id: 'aaaaaaaaaaa', title: 'One' }];
+  for (const body of [
+    { playlist: 'main', videos: [{ id: '-o/tmp/evil', title: 'x' }] },
+    { playlist: 'main', videos: [{ id: 'aaaaaaaaaaa&x', title: 'x' }] },
+    { playlist: 'main', videos: [] },
+    { playlist: 'main', videos: Array.from({ length: 101 }, (_, i) => ({ id: ytId(i), title: 'x' })) },
+    { playlist: 'main', newPlaylist: 'Both', videos: one },
+    { videos: one },
+    { playlist: 'main', videos: 'nope' },
+    { playlist: 'main', videos: [{ id: 'aaaaaaaaaaa', title: 5 }] },
+  ]) assert.equal((await importPl(base, body)).status, 400, JSON.stringify(body).slice(0, 80));
+  assert.equal((await importPl(base, { playlist: 'pnope0000', videos: one })).status, 404);
+  assert.equal(store.listVideos().length, 0);
+  assert.equal(store.listPlaylists().length, 1);
+});
+
+test('a playlist import from another site is refused', async () => {
+  const { base, store } = await setup();
+  const r = await fetch(`${base}/api/youtube-playlists/import`, { method: 'POST', headers: { Origin: 'http://evil.test', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playlist: 'main', videos: [{ id: 'aaaaaaaaaaa', title: 'One' }] }) });
+  assert.equal(r.status, 403);
+  assert.equal(store.listVideos().length, 0);
 });

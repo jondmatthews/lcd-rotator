@@ -15,6 +15,8 @@ export interface VideoStore {
   listVideos(playlistId?: string): VideoInfo[];
   listPlaylists(): { id: string; name: string; count: number }[];
   createPlaylist(name: string): { id: string; name: string };
+  /** A name createPlaylist will take: `base` trimmed and cut to fit, with " (2)", " (3)"… on a clash. */
+  freePlaylistName(base: string): string;
   renamePlaylist(id: string, name: string): void;
   /** Removes the playlist and its videos' rows (not Main). Returns those videos' ids so the caller can delete files. */
   deletePlaylist(id: string): string[];
@@ -157,6 +159,15 @@ export function videoMethods(db: DatabaseSync, d: Deps): VideoStore {
         d.bump();
       });
       return { id, name };
+    },
+    freePlaylistName(raw) {
+      const base = raw.trim() || 'YouTube playlist';
+      const taken = new Set((playlistRows.all() as { name: string }[]).map((p) => p.name.toLowerCase()));
+      for (let n = 1; ; n++) {
+        const suffix = n === 1 ? '' : ` (${n})`;
+        const name = base.slice(0, PLAYLIST_NAME_MAX - suffix.length).trimEnd() + suffix;
+        if (!taken.has(name.toLowerCase())) return name;
+      }
     },
     renamePlaylist(id, raw) {
       mustPlaylist(id);

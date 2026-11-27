@@ -14,6 +14,22 @@ const output = (n: number) => ({
 });
 const upload = (title: string) => ({ title, source: 'upload' as const, sourceUrl: null });
 
+test('freePlaylistName: free names pass through; clashes get (2), (3); long names are cut to fit 40', () => {
+  const s = openStore(tmpDb());
+  assert.equal(s.freePlaylistName('  Hits  '), 'Hits');
+  s.createPlaylist('Hits');
+  assert.equal(s.freePlaylistName('hits'), 'hits (2)');
+  s.createPlaylist('Hits (2)');
+  assert.equal(s.freePlaylistName('Hits'), 'Hits (3)');
+  const long = 'x'.repeat(40);
+  assert.equal(s.freePlaylistName('x'.repeat(55)), long);
+  s.createPlaylist(long);
+  assert.equal(s.freePlaylistName(long), `${'x'.repeat(36)} (2)`);
+  assert.equal(s.freePlaylistName('  '), 'YouTube playlist');
+  assert.equal(s.freePlaylistName('main'), 'main (2)');   // Main exists from the start
+  for (const n of [s.freePlaylistName(long), s.freePlaylistName('Hits')]) assert.doesNotThrow(() => s.createPlaylist(n));
+});
+
 test('addVideo: defaults, a fresh id, queued, appended to main', () => {
   const s = openStore(tmpDb());
   const v = s.addVideo(upload('Clip'));

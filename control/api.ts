@@ -3,6 +3,7 @@ import type { SettingField } from '../display/slide-api.ts';
 import type { RoleChoices } from '../shared/sensor-roles.ts';
 import type { Theme } from '../shared/themes.ts';
 import type { VideoInfo, VideoPatch } from '../shared/videos.ts';
+import type { YtImportResult, YtPlaylistPreview } from '../shared/youtube.ts';
 import type {
   Command, DisplayConfig, Prefs, Role, SensorInfo, SensorMap, SensorRole, SlideInstance,
 } from '../shared/protocol.ts';
@@ -78,6 +79,10 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
     listVideos: (playlist = 'main') => call<VideosState>('GET', `/api/videos?playlist=${encodeURIComponent(playlist)}`),
     uploadVideo: upload,
     addYoutube: (url: string, playlist = 'main') => call<{ video: VideoInfo }>('POST', '/api/videos', { url, playlist }),
+    previewYoutubePlaylist: (url: string, playlist: string) =>
+      call<YtPlaylistPreview>('POST', '/api/youtube-playlists/preview', { url, playlist }),
+    importYoutubePlaylist: (body: { videos: { id: string; title: string }[]; playlist?: string; newPlaylist?: string }) =>
+      call<YtImportResult>('POST', '/api/youtube-playlists/import', body),
     createPlaylist: (name: string) => call<{ playlist: { id: string; name: string } }>('POST', '/api/playlists', { name }),
     renamePlaylist: (id: string, name: string) => call<{ playlists: PlaylistInfo[] }>('PATCH', `/api/playlists/${id}`, { name }),
     deletePlaylist: (id: string) => call<{ playlists: PlaylistInfo[] }>('DELETE', `/api/playlists/${id}`),
