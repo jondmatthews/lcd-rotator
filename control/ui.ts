@@ -35,6 +35,10 @@ export function ConfirmDialog(p: {
   title: string;
   confirmLabel: string;
   danger?: boolean;
+  /** the confirm button can't be pressed yet (still loading, or nothing to do) */
+  confirmDisabled?: boolean;
+  /** a third choice, between Cancel and confirm */
+  extra?: { label: string; onClick(): void };
   children?: ComponentChildren;
   onConfirm(): void;
   onCancel(): void;
@@ -55,7 +59,9 @@ export function ConfirmDialog(p: {
       ${p.children && html`<div class="modal-body">${p.children}</div>`}
       <div class="modal-actions">
         <button type="button" class="btn" data-cancel ref=${cancelRef} onClick=${p.onCancel}>Cancel</button>
-        <button type="button" class=${`btn ${p.danger ? 'danger solid' : 'primary'}`} data-confirm onClick=${p.onConfirm}>${p.confirmLabel}</button>
+        ${p.extra && html`<button type="button" class="btn" data-extra onClick=${p.extra.onClick}>${p.extra.label}</button>`}
+        <button type="button" class=${`btn ${p.danger ? 'danger solid' : 'primary'}`} data-confirm disabled=${p.confirmDisabled ?? false}
+          onClick=${p.onConfirm}>${p.confirmLabel}</button>
       </div>
     </div>
   </div>`;

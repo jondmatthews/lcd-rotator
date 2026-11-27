@@ -374,9 +374,21 @@ details.disclosure > summary:hover { background: var(--surface-2); }
 .modal-actions .btn { min-height: var(--tap); justify-content: center; }
 .btn.danger.solid { background: var(--danger); border-color: transparent; color: #1a0605; font-weight: 600; }
 .btn.danger.solid:hover:not(:disabled) { background: #ff958e; }
+/* A third choice (e.g. "Just this video") takes its own row on phones, sits between the two on desktop. */
+.modal-actions [data-extra] { grid-column: 1 / -1; order: -1; }
 @media (min-width: 640px) {
   .modal-backdrop { align-items: center; }
+  .modal-actions:has([data-extra]) { grid-template-columns: 1fr 1fr 1fr; }
+  .modal-actions [data-extra] { grid-column: auto; order: 0; }
 }
+
+/* YouTube playlist import */
+.yt-import p { margin: 0 0 var(--s2); }
+.yt-import strong { color: var(--text); font-weight: 600; }
+.yt-target { border: 0; padding: 0; margin: var(--s3) 0; display: grid; gap: var(--s2); }
+.yt-target legend { padding: 0; margin-bottom: var(--s2); font-size: var(--t-xs); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+.yt-target label { display: flex; align-items: center; gap: var(--s2); min-height: var(--tap); color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+.yt-error { color: var(--danger); }
 @keyframes modal-fade { from { opacity: 0; } }
 @keyframes modal-rise { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
 @media (prefers-reduced-motion: reduce) { .modal-backdrop, .modal { animation: none; } }
