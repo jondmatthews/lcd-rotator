@@ -151,3 +151,8 @@ test('runTool streams stdout lines', async () => {
   await runTool(process.execPath, ['-e', 'console.log("a"); console.log("b")'], { onStdoutLine: (l) => lines.push(l) });
   assert.deepEqual(lines, ['a', 'b']);
 });
+test('runTool streams stderr lines too', async () => {
+  const lines: string[] = [];
+  await runTool(process.execPath, ['-e', 'console.error("x")'], { onStderrLine: (l) => lines.push(l) });
+  assert.deepEqual(lines, ['x']);
+});

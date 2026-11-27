@@ -43,7 +43,7 @@ export function readHead(file: string, n = 192): Buffer {
  * Run a tool without a shell, at lower priority, in its own process group (so cancelling kills anything it
  * started too). Rejects VideoError: the last stderr line on failure, "cancelled" on abort.
  */
-export function runTool(cmd: string, args: string[], o: { signal?: AbortSignal; onStdoutLine?(line: string): void } = {}): Promise<void> {
+export function runTool(cmd: string, args: string[], o: { signal?: AbortSignal; onStdoutLine?(line: string): void; onStderrLine?(line: string): void } = {}): Promise<void> {
   return new Promise((resolve, reject) => {
     if (o.signal?.aborted) { reject(new VideoError('cancelled')); return; }
     let settled = false;
@@ -64,6 +64,7 @@ export function runTool(cmd: string, args: string[], o: { signal?: AbortSignal; 
     if (child.pid) { try { os.setPriority(child.pid, NICE); } catch { /* not allowed: run at normal priority */ } }
     let stderr = '';
     child.stderr.on('data', (c: Buffer) => { stderr = (stderr + c.toString()).slice(-4000); });
+    if (o.onStderrLine) readline.createInterface({ input: child.stderr }).on('line', o.onStderrLine);
     if (o.onStdoutLine) readline.createInterface({ input: child.stdout }).on('line', o.onStdoutLine);
     else child.stdout.resume();
     child.on('error', (e) => finish(new VideoError(`can't run ${cmd} (${e.message})`)));
