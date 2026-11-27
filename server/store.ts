@@ -146,6 +146,7 @@ export function openStore(dbPath: string): Store {
       slidesVersion: Number(meta('slidesVersion')),
       sensorMap: effectiveMap(chosen(), catalogNow()),
       backgrounds: normalizeBackgrounds(json<unknown>('backgrounds', {})),
+      playlists: [],
     };
   }
   const putBackgrounds = (theme: Theme, bg: Background | null) => {

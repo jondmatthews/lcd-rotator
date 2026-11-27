@@ -38,7 +38,7 @@ const STATUS_EVERY_MS = 10_000;
 const MEMORY_EVERY_MS = 60_000;
 const SENSOR_NOTIFY_MS = 1000;
 const SENSOR_VALUES_EVERY_MS = 5000;   // live readings for the control page's Sensors view
-const EMPTY: DisplayConfig = { version: 0, slidesVersion: 0, slides: [], prefs: normalizePrefs(undefined), sensorMap: emptySensorMap(), backgrounds: normalizeBackgrounds(undefined) };
+const EMPTY: DisplayConfig = { version: 0, slidesVersion: 0, slides: [], prefs: normalizePrefs(undefined), sensorMap: emptySensorMap(), backgrounds: normalizeBackgrounds(undefined), playlists: [] };
 
 const boot: BootInfo = window.__rotatorBoot ?? { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
 // A theme card's preview on the control page: never connects as a display, logs to the server or caches.
@@ -117,7 +117,7 @@ function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideC
 const stage = new Stage({ root, registry, makeContext, setFps, log });
 
 function sendStatus(): void {
-  send({ t: 'status', slideId: rotation.current, paused: rotation.paused, fpsLimit: reportedFps });
+  send({ t: 'status', slideId: rotation.current, paused: rotation.paused, fpsLimit: reportedFps, videoId: null });
 }
 
 let skipTimer: number | undefined;

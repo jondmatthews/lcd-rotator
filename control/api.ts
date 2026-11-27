@@ -8,7 +8,7 @@ import type {
 
 export interface SlideTypeInfo { type: string; name: string; version: string; settings: SettingField[] }
 export interface ClientInfo { id: number; role: Role; displayVersion: string; loaderVersion: string; bootPath: string; viewport: [number, number]; connectedAt: number }
-export interface CurrentStatus { role: Role; slideId: string | null; paused: boolean; fpsLimit: number | null; at: number }
+export interface CurrentStatus { role: Role; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId?: string | null; at: number }
 export interface State { config: DisplayConfig; clients: ClientInfo[]; current: CurrentStatus | null; displayVersion: string | null }
 export interface LogEntry { at: number; role: Role; level: 'debug' | 'info' | 'warn' | 'error'; msg: string; data?: unknown }
 export interface SensorsState { catalog: SensorInfo[]; map: SensorMap; hiddenDevices: string[]; choices: Record<SensorRole, RoleChoices> }

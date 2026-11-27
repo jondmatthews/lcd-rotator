@@ -10,6 +10,7 @@ const cfg = (): DisplayConfig => ({
   prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' },
   sensorMap: emptySensorMap(),
   backgrounds: { instrument: null, signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.2, blur: 4 } },
+  playlists: [],
 });
 
 test('thumbConfig forces the card\'s theme and a short dwell per slide, without touching the input', () => {

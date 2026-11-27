@@ -20,7 +20,13 @@ export interface Background { file: string; brightness: number; blur: number }
 export type Backgrounds = Record<Theme, Background | null>;
 export const BG_DEFAULTS = { brightness: 0.15, blur: 6 } as const;
 export const BG_LIMITS = { brightness: [0.05, 0.4], blur: [0, 24] } as const;
-export interface DisplayConfig { version: number; slidesVersion: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap; backgrounds: Backgrounds }
+export type PlayMode = 'full' | 'segment' | 'duration';
+/** How a video plays on each visit: the whole thing, start→end, or playSec seconds from startSec (or a random point). */
+export interface PlaySettings { mode: PlayMode; startSec: number; endSec: number | null; playSec: number; random: boolean }
+/** A playable video as the display sees it (served from /media/videos/<file>). */
+export interface PlayItem extends PlaySettings { id: string; title: string; file: string; poster: string; durationSec: number }
+export interface Playlist { id: string; name: string; items: PlayItem[] }
+export interface DisplayConfig { version: number; slidesVersion: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap; backgrounds: Backgrounds; playlists: Playlist[] }
 export interface SensorInfo {
   id: string; device: string; name: string; type: string; kind: string; units: string; value: string;
 }
@@ -29,10 +35,11 @@ export type Command =
   | { name: 'pause' } | { name: 'resume' } | { name: 'next' } | { name: 'prev' }
   | { name: 'goto'; slideId: string }
   | { name: 'interrupt'; slideId: string; holdSec: number }
+  | { name: 'playVideo'; videoId: string }
   | { name: 'reload' };
 export type ClientMessage =
   | { t: 'hello'; role: Role; displayVersion: string; loaderVersion: string; bootPath: BootPath; viewport: [number, number]; deviceId: string | null }
-  | { t: 'status'; slideId: string | null; paused: boolean; fpsLimit: number | null }
+  | { t: 'status'; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId: string | null }
   | { t: 'sensorCatalog'; sensors: SensorInfo[] }
   | { t: 'sensorValues'; values: Record<string, string> }
   | { t: 'log'; level: LogLevel; msg: string; data?: unknown; at: number };
@@ -74,7 +81,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (v.slideId !== null && !isStr(v.slideId)) return null;
       if (typeof v.paused !== 'boolean') return null;
       if (v.fpsLimit !== null && !isNum(v.fpsLimit)) return null;
-      return { t: 'status', slideId: v.slideId, paused: v.paused, fpsLimit: v.fpsLimit };
+      // videoId: what the video slide is playing; older displays don't send it.
+      return { t: 'status', slideId: v.slideId, paused: v.paused, fpsLimit: v.fpsLimit, videoId: isStr(v.videoId) ? v.videoId : null };
     case 'sensorCatalog':
       if (!Array.isArray(v.sensors) || !v.sensors.every(isSensorInfo)) return null;
       return { t: 'sensorCatalog', sensors: v.sensors };
@@ -99,6 +107,8 @@ export function parseCommand(v: unknown): Command | null {
       return { name: v.name };
     case 'goto':
       return isStr(v.slideId) && v.slideId ? { name: 'goto', slideId: v.slideId } : null;
+    case 'playVideo':
+      return isStr(v.videoId) && v.videoId ? { name: 'playVideo', videoId: v.videoId } : null;
     case 'interrupt':
       return isStr(v.slideId) && v.slideId && isNum(v.holdSec) && v.holdSec > 0 && v.holdSec <= MAX_HOLD_SEC
         ? { name: 'interrupt', slideId: v.slideId, holdSec: v.holdSec }
@@ -132,4 +142,18 @@ export function normalizeBackgrounds(raw: unknown): Backgrounds {
       ? { file: b.file, brightness: b.brightness, blur: b.blur } : null;
   }
   return out;
+}
+
+const PLAY_MODES: readonly string[] = ['full', 'segment', 'duration'];
+function isPlayItem(v: unknown): v is PlayItem {
+  return isObj(v) && isStr(v.id) && isStr(v.title) && isStr(v.file) && v.file !== '' && isStr(v.poster) && isNum(v.durationSec)
+    && isStr(v.mode) && PLAY_MODES.includes(v.mode) && isNum(v.startSec) && (v.endSec === null || isNum(v.endSec))
+    && isNum(v.playSec) && typeof v.random === 'boolean';
+}
+
+/** Playlists from any version: [] when missing (configs cached before videos); malformed entries dropped. */
+export function normalizePlaylists(raw: unknown): Playlist[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((p): p is Obj => isObj(p) && isStr(p.id) && isStr(p.name) && Array.isArray(p.items))
+    .map((p) => ({ id: p.id as string, name: p.name as string, items: (p.items as unknown[]).filter(isPlayItem) }));
 }
