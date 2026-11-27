@@ -1,7 +1,7 @@
 # Video Slides — Design (Plan 3)
 
 Date: 2026-11-26
-Status: draft, awaiting Jon's approval (builder check done; questions answered 2026-11-26)
+Status: approved 2026-11-26
 Parent: `2026-11-25-lcd-rotator-design.md` (Goals, Video intake, Playlist item play modes, Control UI → Videos).
 Where this doc and the parent differ, this doc wins for Plan 3.
 
