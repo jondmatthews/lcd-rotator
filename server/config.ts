@@ -12,6 +12,10 @@ export interface AppConfig {
   geocodeUrl: string;
   /** ffmpeg for background images (FFMPEG_PATH; default: the one on PATH) */
   ffmpegPath: string;
+  /** ffprobe for videos (FFPROBE_PATH; default: the one on PATH) */
+  ffprobePath: string;
+  /** yt-dlp (YTDLP_PATH); null: the server's own copy in DATA_DIR/bin when present, else the one on PATH */
+  ytdlpPath: string | null;
 }
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -32,6 +36,8 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     controlIndexPath: path.join(repoRoot, 'control/index.html'),
     controlDistDir: path.join(repoRoot, 'dist/control'),
     ffmpegPath: env.FFMPEG_PATH ?? 'ffmpeg',
+    ffprobePath: env.FFPROBE_PATH ?? 'ffprobe',
+    ytdlpPath: env.YTDLP_PATH ?? null,
     geocodeUrl: (env.OPEN_METEO_GEOCODE_URL ?? 'https://geocoding-api.open-meteo.com').replace(/\/+$/, ''),
   };
 }

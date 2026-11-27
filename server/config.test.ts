@@ -19,3 +19,12 @@ test('env overrides', () => {
 });
 
 test('rejects bad port', () => assert.throws(() => loadConfig({ PORT: 'abc' }), /PORT/));
+
+test('video tool paths: env overrides, else found on PATH; yt-dlp null means "decide at use"', () => {
+  const d = loadConfig({});
+  assert.equal(d.ffmpegPath, 'ffmpeg');
+  assert.equal(d.ffprobePath, 'ffprobe');
+  assert.equal(d.ytdlpPath, null);
+  const c = loadConfig({ FFMPEG_PATH: '/x/ffmpeg', FFPROBE_PATH: '/x/ffprobe', YTDLP_PATH: '/x/yt-dlp' });
+  assert.deepEqual([c.ffmpegPath, c.ffprobePath, c.ytdlpPath], ['/x/ffmpeg', '/x/ffprobe', '/x/yt-dlp']);
+});
