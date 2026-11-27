@@ -2,6 +2,7 @@
 import type { SettingField } from '../display/slide-api.ts';
 import type { RoleChoices } from '../shared/sensor-roles.ts';
 import type { Theme } from '../shared/themes.ts';
+import type { VideoInfo, VideoPatch } from '../shared/videos.ts';
 import type {
   Command, DisplayConfig, Prefs, Role, SensorInfo, SensorMap, SensorRole, SlideInstance,
 } from '../shared/protocol.ts';
@@ -13,6 +14,14 @@ export interface State { config: DisplayConfig; clients: ClientInfo[]; current: 
 export interface LogEntry { at: number; role: Role; level: 'debug' | 'info' | 'warn' | 'error'; msg: string; data?: unknown }
 export interface SensorsState { catalog: SensorInfo[]; map: SensorMap; hiddenDevices: string[]; choices: Record<SensorRole, RoleChoices> }
 export interface Place { name: string; admin1: string; country: string; lat: number; lon: number }
+
+export interface VideosState {
+  videos: VideoInfo[];
+  playlistVersion: number;
+  active: { id: string; status: 'downloading' | 'converting'; progress: number } | null;
+  disk: { videosBytes: number; sourcesBytes: number };
+  ytdlp: { version: string | null; managed: boolean };
+}
 
 export class ApiError extends Error {
   status: number;
@@ -41,7 +50,36 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
     return data as T;
   }
 
+  /** XHR so the page can show upload progress (fetch can't report it). */
+  function upload(file: File, onProgress: (f: number) => void): Promise<{ video: VideoInfo }> {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `${base}/api/videos`);
+      x.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      x.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      x.onerror = () => reject(new ApiError(0, "can't reach the server (upload failed)"));
+      x.onload = () => {
+        let data: unknown = null;
+        try { data = JSON.parse(x.responseText); } catch { /* not JSON */ }
+        if (x.status >= 200 && x.status < 300) resolve(data as { video: VideoInfo });
+        else reject(new ApiError(x.status, data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : `HTTP ${x.status}`, data));
+      };
+      x.send(file);
+    });
+  }
+
   return {
+    listVideos: () => call<VideosState>('GET', '/api/videos'),
+    uploadVideo: upload,
+    addYoutube: (url: string) => call<{ video: VideoInfo }>('POST', '/api/videos', { url }),
+    patchVideo: (id: string, p: VideoPatch) => call<{ video: VideoInfo }>('PATCH', `/api/videos/${id}`, p),
+    deleteVideo: (id: string) => call<{ ok: true }>('DELETE', `/api/videos/${id}`),
+    cancelVideo: (id: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/cancel`),
+    retryVideo: (id: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/retry`),
+    setVideoOrder: (videoIds: string[], expectedVersion: number) => call<VideosState>('PUT', '/api/playlists/main/order', { videoIds, expectedVersion }),
+    updateYtdlp: () => call<{ version: string }>('POST', '/api/yt-dlp/update'),
+    playVideo: (videoId: string) => call<{ reached: number }>('POST', '/api/commands', { name: 'playVideo', videoId }),
     getState: () => call<State>('GET', '/api/state'),
     command: (c: Command) => call<{ reached: number }>('POST', '/api/commands', c),
     getSlideTypes: () => call<SlideTypeInfo[]>('GET', '/api/slide-types'),

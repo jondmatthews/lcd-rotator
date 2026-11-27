@@ -1,0 +1,195 @@
+// Videos: add clips (upload or YouTube link), watch them convert, set how each plays, order the playlist,
+// and Play now. Polls quickly while anything is converting.
+import { html } from 'htm/preact';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { api as defaultApi, ApiError, type Api } from '../api.ts';
+import { usePoll } from '../hooks.ts';
+import { Icon } from '../icons.ts';
+import { ConfirmDialog, Empty, Notice, explain } from '../ui.ts';
+import { formatTime } from '../time.ts';
+import { VideoEdit } from '../VideoEdit.ts';
+import type { VideoInfo } from '../../shared/videos.ts';
+
+const WORKING = new Set(['queued', 'downloading', 'converting']);
+const KEEPS_PLAYING = ' — still playing the current version';
+
+export function statusText(v: VideoInfo): string {
+  const pct = `${Math.floor(v.progress * 100)}%`;
+  const keep = v.file ? KEEPS_PLAYING : '';
+  switch (v.status) {
+    case 'queued': return `Queued${keep}`;
+    case 'downloading': return `Downloading ${pct}${keep}`;
+    case 'converting': return `Converting ${pct}${keep}`;
+    case 'failed': return `Failed: ${v.error ?? 'unknown error'}`;
+    default: return 'Ready';
+  }
+}
+
+export function modeSummary(v: VideoInfo): string {
+  switch (v.mode) {
+    case 'segment': return `${formatTime(v.startSec)}–${formatTime(v.endSec ?? v.durationSec ?? 0)}`;
+    case 'duration': return `${v.playSec} s from ${v.random ? 'a random point' : formatTime(v.startSec)}`;
+    default: return 'Whole video';
+  }
+}
+
+export const pollInterval = (videos: VideoInfo[]): number => (videos.some((v) => WORKING.has(v.status)) ? 1000 : 10_000);
+
+const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
+
+function browserPlaysVp9(): boolean {
+  try { return document.createElement('video').canPlayType('video/webm; codecs="vp9"') !== ''; } catch { return false; }
+}
+
+export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
+  const api = p.apiImpl ?? defaultApi;
+  const [ms, setMs] = useState(10_000);
+  const list = usePoll(api.listVideos, ms, [ms]);
+  const data = list.data;
+  useEffect(() => { if (data) setMs(pollInterval(data.videos)); }, [data]);
+  const canPlay = useMemo(() => (p.canPlayVp9 ?? browserPlaysVp9)(), []);
+
+  const [notice, setNotice] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<VideoInfo | null>(null);
+  const [uploading, setUploading] = useState<number | null>(null);
+  const [link, setLink] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [ytBusy, setYtBusy] = useState(false);
+  const [ytResult, setYtResult] = useState<string | null>(null);
+  const dragId = useRef<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const fail = (e: unknown) => setNotice({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) });
+  const act = async (fn: () => Promise<unknown>) => {
+    try { await fn(); setNotice(null); } catch (e) { fail(e); }
+    list.reload();
+  };
+
+  const reorder = async (ids: string[]) => {
+    if (!data) return;
+    try {
+      await api.setVideoOrder(ids, data.playlistVersion);
+      setNotice(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setNotice({ kind: 'info', text: 'The playlist changed elsewhere. This is the latest order.' });
+      else fail(e);
+    }
+    list.reload();
+  };
+  const move = (id: string, dir: -1 | 1) => {
+    const ids = data!.videos.map((v) => v.id);
+    const i = ids.indexOf(id), j = i + dir;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j]!, ids[i]!];
+    void reorder(ids);
+  };
+  const dropOn = (target: string) => {
+    const from = dragId.current;
+    dragId.current = null;
+    if (!data || !from || from === target) return;
+    const ids = data.videos.map((v) => v.id).filter((x) => x !== from);
+    ids.splice(ids.indexOf(target), 0, from);
+    void reorder(ids);
+  };
+
+  const onFile = async (e: Event) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    setUploading(0);
+    try { await api.uploadVideo(file, (f) => setUploading(f)); setNotice(null); } catch (err) { fail(err); }
+    finally { setUploading(null); input.value = ''; list.reload(); }
+  };
+  const addLink = async (e: Event) => {
+    e.preventDefault();
+    if (!link.trim()) return;
+    setAdding(true);
+    try { await api.addYoutube(link.trim()); setLink(''); setNotice(null); } catch (err) { fail(err); }
+    finally { setAdding(false); list.reload(); }
+  };
+  const updateYtdlp = async () => {
+    setYtBusy(true);
+    setYtResult(null);
+    try { const r = await api.updateYtdlp(); setYtResult(`Updated to ${r.version}`); } catch (e) { setYtResult(e instanceof Error ? e.message : String(e)); }
+    finally { setYtBusy(false); list.reload(); }
+  };
+  const confirmDelete = () => {
+    const v = pendingDelete;
+    setPendingDelete(null);
+    if (v) void act(() => api.deleteVideo(v.id));
+  };
+
+  const videos = data?.videos ?? [];
+  return html`<div class="page videos">
+    ${(notice || list.error) && html`<${Notice} kind=${notice?.kind ?? 'error'}>${notice?.text ?? explain(list.error!)}<//>`}
+
+    <section class="card" aria-label="Add a video">
+      <div class="card-head"><h2 class="card-title">Add a video</h2></div>
+      <div class="add-video">
+        <label class="btn">
+          <${Icon} name="plus" size=${18} />Upload a file
+          <input ref=${fileInput} type="file" accept="video/*,.mkv,.webm,.mov,.avi,.ts" class="sr-only" onChange=${onFile} disabled=${uploading !== null} />
+        </label>
+        ${uploading !== null && html`<div class="upload-progress"><div class="bar"><i style=${`width:${Math.round(uploading * 100)}%`}></i></div>
+          <span class="faint">Uploading ${Math.round(uploading * 100)}%</span></div>`}
+        <form class="add-link" onSubmit=${addLink}>
+          <input type="url" inputmode="url" placeholder="Paste a YouTube link" aria-label="YouTube link" value=${link}
+            onInput=${(e: Event) => setLink((e.target as HTMLInputElement).value)} />
+          <button type="submit" class="btn" disabled=${adding || !link.trim()}>Add</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card flush" aria-label="Playlist">
+      <div class="card-head"><h2 class="card-title">Playlist</h2><span class="faint">${videos.length ? `${videos.length} video${videos.length === 1 ? '' : 's'}` : ''}</span></div>
+      ${data && !videos.length && html`<${Empty} title="No videos yet">Upload a clip or paste a YouTube link. Then add a Video slide on the Slides page.<//>`}
+      <div class="rows">
+        ${videos.map((v, i) => {
+          const working = WORKING.has(v.status);
+          return html`<div class=${`video-row ${open === v.id ? 'open' : ''}`} data-video=${v.id} draggable="true"
+            onDragStart=${() => { dragId.current = v.id; }} onDragOver=${(e: DragEvent) => e.preventDefault()} onDrop=${() => dropOn(v.id)}>
+            <div class="video-main">
+              ${v.poster ? html`<img class="video-poster" src=${`/media/videos/${v.poster}`} alt="" />` : html`<div class="video-poster empty"></div>`}
+              <div class="video-text">
+                <div class="video-title">${v.title}</div>
+                <div class="video-meta">
+                  ${v.durationSec ? html`<span>${formatTime(Math.round(v.durationSec))}</span>` : null}
+                  <span>${modeSummary(v)}</span>
+                  <span class=${`video-status ${v.status}`}>${statusText(v)}</span>
+                </div>
+                ${working && html`<div class="bar"><i style=${`width:${Math.round(v.progress * 100)}%`}></i></div>`}
+              </div>
+            </div>
+            <div class="video-actions">
+              ${v.file && html`<button type="button" class="btn sm" onClick=${() => act(() => api.playVideo(v.id))}><${Icon} name="play" size=${16} />Play now</button>`}
+              <button type="button" class="btn sm ghost" aria-label=${`Edit ${v.title}`} aria-expanded=${open === v.id}
+                onClick=${() => setOpen(open === v.id ? null : v.id)}>Edit</button>
+              ${working && html`<button type="button" class="btn sm ghost" onClick=${() => act(() => api.cancelVideo(v.id))}>Cancel</button>`}
+              ${v.status === 'failed' && html`<button type="button" class="btn sm ghost" onClick=${() => act(() => api.retryVideo(v.id))}>Retry</button>`}
+              <span class="spacer"></span>
+              <button type="button" class="btn sm icon-only" onClick=${() => move(v.id, -1)} disabled=${i === 0} aria-label="Move up" title="Move up"><${Icon} name="up" size=${18} /></button>
+              <button type="button" class="btn sm icon-only" onClick=${() => move(v.id, 1)} disabled=${i === videos.length - 1} aria-label="Move down" title="Move down"><${Icon} name="down" size=${18} /></button>
+              <button type="button" class="btn sm ghost danger" aria-label=${`Delete ${v.title}`} onClick=${() => setPendingDelete(v)}>Delete</button>
+            </div>
+            ${open === v.id && html`<${VideoEdit} video=${v} api=${api} canPlay=${canPlay}
+              onSaved=${() => { setOpen(null); list.reload(); }} onClose=${() => setOpen(null)} />`}
+          </div>`;
+        })}
+      </div>
+    </section>
+
+    ${data && html`<div class="videos-foot faint">
+      <span>Videos ${size(data.disk.videosBytes)} · originals ${size(data.disk.sourcesBytes)}</span>
+      <span class="spacer"></span>
+      <span>yt-dlp ${data.ytdlp.version ?? 'not found'}</span>
+      <button type="button" class="btn sm ghost" onClick=${updateYtdlp} disabled=${ytBusy}>${ytBusy ? 'Updating…' : 'Update yt-dlp'}</button>
+      ${ytResult && html`<span>${ytResult}</span>`}
+    </div>`}
+
+    <${ConfirmDialog} open=${pendingDelete !== null} danger=${true} confirmLabel="Delete"
+      title=${`Delete "${pendingDelete?.title ?? ''}"?`} onConfirm=${confirmDelete} onCancel=${() => setPendingDelete(null)}>
+      This removes the video and its original file. It can't be undone.
+    <//>
+  </div>`;
+}

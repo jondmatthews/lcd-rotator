@@ -77,7 +77,9 @@ export function SettingsForm(props: Props) {
       case 'location':
         return null;   // rendered as its own field below
       case 'playlist':
-        return html`<select data-key=${f.key} disabled><option>Playlists arrive in Plan 3</option></select>`;
+        // One playlist for now; more can be listed here later.
+        return html`<select data-key=${f.key} value="main" onChange=${(e: Event) => set(f.key, (e.target as HTMLSelectElement).value)}>
+          <option value="main" selected>Main playlist</option></select>`;
     }
   };
 

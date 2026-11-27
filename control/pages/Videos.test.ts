@@ -1,0 +1,164 @@
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { Window } from 'happy-dom';
+import { html } from 'htm/preact';
+import { render } from 'preact';
+import { modeSummary, pollInterval, statusText, Videos } from './Videos.ts';
+import { ApiError, type Api, type VideosState } from '../api.ts';
+import { PLAY_DEFAULTS, type VideoInfo } from '../../shared/videos.ts';
+
+const windows: Window[] = [];
+const roots: unknown[] = [];
+afterEach(async () => {
+  for (const r of roots.splice(0)) render(null, r as any);
+  for (const w of windows.splice(0)) await w.happyDOM.close();
+});
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+const v = (id: string, over: Partial<VideoInfo> = {}): VideoInfo => ({
+  ...PLAY_DEFAULTS, id, title: `Video ${id}`, source: 'upload', sourceUrl: null, status: 'ready', progress: 1, error: null,
+  durationSec: 83, width: 1280, height: 720, file: `${id}-abcdefabcdef.webm`, poster: `${id}-abcdefabcdef.jpg`, bytes: 1000,
+  fit: 'whole', createdAt: 1, ...over,
+});
+
+test('statusText for every status, including a re-convert of a playable video', () => {
+  assert.equal(statusText(v('a', { status: 'queued', file: null, progress: 0 })), 'Queued');
+  assert.equal(statusText(v('a', { status: 'downloading', file: null, progress: 0.42 })), 'Downloading 42%');
+  assert.equal(statusText(v('a', { status: 'converting', file: null, progress: 0.613 })), 'Converting 61%');
+  assert.equal(statusText(v('a', { status: 'converting', progress: 0.61 })), 'Converting 61% — still playing the current version');
+  assert.equal(statusText(v('a', { status: 'queued', progress: 0 })), 'Queued — still playing the current version');
+  assert.equal(statusText(v('a', { status: 'failed', file: null, error: 'Video unavailable' })), 'Failed: Video unavailable');
+  assert.equal(statusText(v('a')), 'Ready');
+});
+
+test('modeSummary', () => {
+  assert.equal(modeSummary(v('a')), 'Whole video');
+  assert.equal(modeSummary(v('a', { mode: 'segment', startSec: 5, endSec: 83 })), '0:05–1:23');
+  assert.equal(modeSummary(v('a', { mode: 'duration', startSec: 10, playSec: 20 })), '20 s from 0:10');
+  assert.equal(modeSummary(v('a', { mode: 'duration', random: true, playSec: 20 })), '20 s from a random point');
+});
+
+test('pollInterval: every second while anything is working, else every 10 s', () => {
+  assert.equal(pollInterval([v('a'), v('b', { status: 'failed' })]), 10_000);
+  for (const status of ['queued', 'downloading', 'converting'] as const) assert.equal(pollInterval([v('a'), v('b', { status })]), 1000);
+  assert.equal(pollInterval([]), 10_000);
+});
+
+async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Partial<Api> } = {}) {
+  const win = new Window();
+  windows.push(win);
+  Object.assign(globalThis, { document: win.document, window: win, Event: win.Event, HTMLElement: win.HTMLElement });
+  const root = win.document.createElement('div');
+  win.document.body.appendChild(root);
+  const calls: unknown[][] = [];
+  let state: VideosState = { videos: opts.videos ?? [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 7, active: null,
+    disk: { videosBytes: 120 * 1024 ** 2, sourcesBytes: 340 * 1024 ** 2 }, ytdlp: { version: '2026.10.26', managed: false } };
+  const fake = {
+    listVideos: async () => { calls.push(['list']); return state; },
+    deleteVideo: async (id: string) => { calls.push(['delete', id]); return { ok: true }; },
+    setVideoOrder: async (ids: string[], ver: number) => { calls.push(['order', ids, ver]); return state; },
+    patchVideo: async (id: string, p: unknown) => { calls.push(['patch', id, p]); return { video: state.videos[0]! }; },
+    playVideo: async (id: string) => { calls.push(['play', id]); return { reached: 1 }; },
+    cancelVideo: async (id: string) => { calls.push(['cancel', id]); return {}; },
+    retryVideo: async (id: string) => { calls.push(['retry', id]); return {}; },
+    updateYtdlp: async () => { calls.push(['update']); return { version: '2026.11.20' }; },
+    ...opts.api,
+  } as unknown as Api;
+  roots.push(root);
+  render(html`<${Videos} apiImpl=${fake} canPlayVp9=${() => opts.canPlay ?? true} />`, root as any);
+  for (let i = 0; i < 100 && !root.querySelector('[data-video]'); i++) await tick(10);
+  const row = (id: string) => root.querySelector(`[data-video="${id}"]`) as unknown as HTMLElement;
+  const btn = (scope: Element, label: RegExp) =>
+    [...scope.querySelectorAll('button')].find((b) => label.test(b.getAttribute('aria-label') ?? b.textContent ?? '')) as unknown as HTMLButtonElement;
+  return { root, calls, row, btn, setState: (s: VideosState) => { state = s; }, win };
+}
+
+test('rows render in playlist order with status, duration and footer', async () => {
+  const { root, row } = await mount({ videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb', { status: 'converting', file: null, progress: 0.5 })] });
+  const ids = [...root.querySelectorAll('[data-video]')].map((e) => e.getAttribute('data-video'));
+  assert.deepEqual(ids, ['aaaaaaaaaa', 'bbbbbbbbbb']);
+  assert.match(row('aaaaaaaaaa').textContent!, /Video aaaaaaaaaa.*1:23/s);
+  assert.match(row('bbbbbbbbbb').textContent!, /Converting 50%/);
+  assert.match(root.textContent!, /Videos 120 MB · originals 340 MB/);
+  assert.match(root.textContent!, /yt-dlp 2026\.10\.26/);
+});
+
+test('delete asks first (in-page dialog) and only deletes on Confirm', async () => {
+  const { root, row, btn, calls } = await mount();
+  btn(row('aaaaaaaaaa'), /^Delete/).click();
+  await tick();
+  assert.ok(root.querySelector('[role="dialog"]'));
+  assert.equal(calls.some((c) => c[0] === 'delete'), false);
+  (root.querySelector('[data-confirm]') as unknown as HTMLButtonElement).click();
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'delete'); i++) await tick(10);
+  assert.deepEqual(calls.find((c) => c[0] === 'delete'), ['delete', 'aaaaaaaaaa']);
+});
+
+test('move down sends the swapped order with the playlist version', async () => {
+  const { row, btn, calls } = await mount();
+  btn(row('aaaaaaaaaa'), /Move down/).click();
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'order'); i++) await tick(10);
+  assert.deepEqual(calls.find((c) => c[0] === 'order'), ['order', ['bbbbbbbbbb', 'aaaaaaaaaa'], 7]);
+});
+
+test('a reorder conflict reloads the list and says so', async () => {
+  const { root, row, btn, calls } = await mount({ api: { setVideoOrder: async () => { throw new ApiError(409, 'the playlist changed elsewhere'); } } as Partial<Api> });
+  const before = calls.filter((c) => c[0] === 'list').length;
+  btn(row('aaaaaaaaaa'), /Move down/).click();
+  for (let i = 0; i < 50 && !/changed/.test(root.textContent!); i++) await tick(10);
+  assert.match(root.textContent!, /changed/);
+  assert.ok(calls.filter((c) => c[0] === 'list').length > before);
+});
+
+test('edit: without VP9 playback the player is replaced by a hint; Save sends the typed times', async () => {
+  const { root, row, btn, calls } = await mount({ canPlay: false });
+  btn(row('aaaaaaaaaa'), /^Edit/).click();
+  await tick();
+  assert.equal(root.querySelector('video'), null);
+  assert.match(root.textContent!, /This browser can't play the preview — type the times instead\./);
+  const mode = root.querySelector('select[data-field="mode"]') as unknown as HTMLSelectElement;
+  mode.value = 'segment';
+  mode.dispatchEvent(new (globalThis as any).Event('change', { bubbles: true }));
+  await tick();
+  const set = (name: string, value: string) => {
+    const el = root.querySelector(`input[data-field="${name}"]`) as unknown as HTMLInputElement;
+    el.value = value;
+    el.dispatchEvent(new (globalThis as any).Event('input', { bubbles: true }));
+  };
+  set('startSec', '0:05');
+  set('endSec', '1:10');
+  await tick();
+  btn(row('aaaaaaaaaa'), /^Save/).click();
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'patch'); i++) await tick(10);
+  assert.deepEqual(calls.find((c) => c[0] === 'patch'), ['patch', 'aaaaaaaaaa', { mode: 'segment', startSec: 5, endSec: 70 }]);
+});
+
+test('edit with VP9 playback shows the player with Set start / Set end', async () => {
+  const { root, row, btn } = await mount({ canPlay: true });
+  btn(row('aaaaaaaaaa'), /^Edit/).click();
+  await tick();
+  const video = root.querySelector('video')!;
+  assert.equal(video.getAttribute('src'), '/media/videos/aaaaaaaaaa-abcdefabcdef.webm');
+  assert.equal(btn(row('aaaaaaaaaa'), /Set start here/), undefined, 'not offered for the whole video');
+  const mode = root.querySelector('select[data-field="mode"]') as unknown as HTMLSelectElement;
+  mode.value = 'segment';
+  mode.dispatchEvent(new (globalThis as any).Event('change', { bubbles: true }));
+  await tick();
+  assert.ok(btn(row('aaaaaaaaaa'), /Set start here/));
+  assert.ok(btn(row('aaaaaaaaaa'), /Set end here/));
+});
+
+test('play now: a 409 explains what to do', async () => {
+  const { root, row, btn } = await mount({ api: { playVideo: async () => { throw new ApiError(409, 'Add a video slide on the Slides page first'); } } as Partial<Api> });
+  btn(row('aaaaaaaaaa'), /Play now/).click();
+  for (let i = 0; i < 50 && !/Add a video slide/.test(root.textContent!); i++) await tick(10);
+  assert.match(root.textContent!, /Add a video slide on the Slides page first/);
+});
+
+test('cancel and retry appear only when they apply', async () => {
+  const { row, btn } = await mount({ videos: [v('aaaaaaaaaa', { status: 'converting', progress: 0.2 }), v('bbbbbbbbbb', { status: 'failed', error: 'x', file: null })] });
+  assert.ok(btn(row('aaaaaaaaaa'), /^Cancel/));
+  assert.equal(btn(row('aaaaaaaaaa'), /^Retry/), undefined);
+  assert.ok(btn(row('bbbbbbbbbb'), /^Retry/));
+  assert.equal(btn(row('bbbbbbbbbb'), /Play now/), undefined);
+});
