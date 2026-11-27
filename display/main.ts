@@ -12,11 +12,11 @@ import { emptySensorMap } from '../shared/sensor-roles.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
 import { normalizeBackgrounds, normalizePlaylists, normalizePrefs } from '../shared/protocol.ts';
-import { createMedia, findVideoSlide } from './media.ts';
+import { createMedia, findVideoSlide, playlistSetting } from './media.ts';
 import { applyTheme } from './theme.ts';
 import { createBackground, preloadImage } from './background.ts';
 import { createThumbSensors, readThumbFlag, thumbConfig, THUMB_CONFIG_EVERY_MS } from './thumb.ts';
-import type { BootPath, ClientMessage, Command, DisplayConfig, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
+import type { BootPath, ClientMessage, Command, DisplayConfig, Playlist, Role, SensorInfo, SensorMap, SlideInstance } from '../shared/protocol.ts';
 
 interface BootInfo { path: BootPath; serverUrl: string; loaderVersion: string; version?: string }
 declare global {
@@ -71,7 +71,8 @@ captureGlobalErrors(window, log);
 // The "next video" cursor is shared by every video slide and kept across reloads (not in preview mode).
 const media = createMedia({ serverUrl: boot.serverUrl, storage: thumb ? null : localStorage, onPlaying: () => sendStatus() });
 let configSlides: SlideInstance[] = [];
-const playlistOf = (s: SlideInstance): string => (typeof s.settings.playlist === 'string' && s.settings.playlist ? s.settings.playlist : 'main');
+let configPlaylists: Playlist[] = [];
+const playlistOf = (s: SlideInstance): string => media.resolve(playlistSetting(s));
 
 // --- sensors ----------------------------------------------------------------
 let sensors: SensorSource | null = null;
@@ -150,7 +151,8 @@ function applyConfig(raw: DisplayConfig): void {
   applyTheme(root!, config.prefs.theme);
   background.apply(normalizeBackgrounds(raw.backgrounds)[config.prefs.theme]);   // a cached config may have none
   sensorMap = { ...emptySensorMap(), ...(config.sensorMap ?? {}) };   // a config cached by Plan 1 has no sensorMap
-  media.setPlaylists(normalizePlaylists(raw.playlists));   // before the slides update; a cached config may have none
+  configPlaylists = normalizePlaylists(raw.playlists);
+  media.setPlaylists(configPlaylists);   // before the slides update; a cached config may have none
   configSlides = config.slides;
   const enabled = config.slides.filter((s) => s.enabled);
   stage.sync(enabled, config.prefs);
@@ -168,9 +170,10 @@ function runCommand(c: Command): void {
     case 'goto': rotation.goto(c.slideId); break;
     case 'interrupt': rotation.interrupt(c.slideId, c.holdSec * 1000); break;
     case 'playVideo': {
-      const target = findVideoSlide(configSlides);
-      if (!target) { log.warn('play now: no enabled video slide'); break; }
-      const pl = playlistOf(target);
+      const pl = configPlaylists.find((p) => p.items.some((x) => x.id === c.videoId))?.id;
+      if (!pl) { log.warn('play now: that video is not in a playlist (yet)', { videoId: c.videoId }); break; }
+      const target = findVideoSlide(configSlides, pl, media.resolve);
+      if (!target) { log.warn('play now: no enabled video slide for that playlist', { playlist: pl }); break; }
       if (!media.jumpTo(pl, c.videoId)) { log.warn('play now: that video is not in the playlist (yet)', { videoId: c.videoId }); break; }
       // A video slide of the same playlist already on screen restarts itself (onJump); otherwise go to the target.
       const shown = configSlides.find((s) => s.id === rotation.current);

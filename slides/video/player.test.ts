@@ -187,3 +187,18 @@ test('restart (play now) starts a fresh visit at the cursor', () => {
   s.play(10_100);
   assert.equal(s.done(), 1);
 });
+
+test('the slide\'s playlist deleted mid-play: it carries on with Main', () => {
+  const sched = new FakeScheduler();
+  const video = new FakeVideo();
+  const media = createMedia({ serverUrl: 'http://srv', storage: null, onPlaying() {} });
+  media.setPlaylists([{ id: 'main', name: 'Main', items: [item('M')] }, { id: 'p1', name: 'Game day', items: [item('X')] }]);
+  const player = new VisitPlayer({
+    video, sched, media, playlistId: () => media.resolve('p1'), itemsPerVisit: () => 1, isPaused: () => false,
+    onDone() {}, log: { debug() {}, info() {}, warn() {}, error() {} },
+  });
+  player.start();
+  assert.equal(video.playingId, 'X');
+  media.setPlaylists([{ id: 'main', name: 'Main', items: [item('M')] }]);
+  assert.equal(video.playingId, 'M');
+});
