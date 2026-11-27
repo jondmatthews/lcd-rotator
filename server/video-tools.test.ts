@@ -26,6 +26,10 @@ before(() => {
   ff('-f', 'lavfi', '-i', 'testsrc2=size=1440x1080:rate=30', '-t', '2', ...h264, fx('four3.mp4'));
   ff('-f', 'lavfi', '-i', 'sine', '-t', '1', '-c:a', 'aac', fx('audio.m4a'));
   ff('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=30', '-t', '1', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', fx('small.webm'));
+  // An iPhone-style HDR clip: 10-bit HEVC, BT.2020 primaries, HLG transfer.
+  ff('-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '2', '-vf', 'format=yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast',
+    '-x265-params', 'colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc:log-level=error',
+    '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', '-tag:v', 'hvc1', fx('hlg.mp4'));
 });
 after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
@@ -155,4 +159,40 @@ test('runTool streams stderr lines too', async () => {
   const lines: string[] = [];
   await runTool(process.execPath, ['-e', 'console.error("x")'], { onStderrLine: (l) => lines.push(l) });
   assert.deepEqual(lines, ['x']);
+});
+
+// --- Plan 3 review fix: HDR phone clips --------------------------------------------------------------
+const colourTags = (f: string) => {
+  const s = JSON.parse(String(spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', f]).stdout)).streams[0];
+  return [s.color_space, s.color_transfer, s.color_primaries];
+};
+/** Mean distance of the chroma planes from neutral: how colourful the frame is. */
+function chroma(f: string): number {
+  const raw = spawnSync('ffmpeg', ['-loglevel', 'error', '-ss', '1', '-i', f, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv444p', '-'], { maxBuffer: 16 * 1024 * 1024 }).stdout as Buffer;
+  const n = 1280 * 720;
+  let sum = 0;
+  for (let i = n; i < 3 * n; i++) sum += Math.abs(raw[i]! - 128);
+  return sum / (2 * n);
+}
+
+test('probe reads the colour transfer, so HDR is recognised', { skip }, async () => {
+  const p = await probe(fx('hlg.mp4'), { ...tools, container: 'mov' });
+  assert.equal(p.transfer, 'arib-std-b67');
+  assert.equal((await probe(fx('land60.mp4'), { ...tools, container: 'mov' })).transfer, '');
+});
+
+test('every output is tagged BT.709', { skip }, async () => {
+  const out = fx('out-tags.webm');
+  await convert(fx('portrait.mp4'), 'mov', out, { ...tools, fit: 'fill' });
+  assert.deepEqual(colourTags(out), ['bt709', 'bt709', 'bt709']);
+});
+
+test('an HLG (iPhone HDR) clip is converted to BT.709 colour instead of coming out washed out', { skip }, async () => {
+  const out = fx('out-hlg.webm');
+  await convert(fx('hlg.mp4'), 'mov', out, { ...tools, fit: 'whole' });
+  assert.deepEqual(colourTags(out), ['bt709', 'bt709', 'bt709']);
+  // What it looked like before: the BT.2020 values copied straight into an 8-bit file.
+  const naive = fx('naive-hlg.webm');
+  ff('-i', fx('hlg.mp4'), '-vf', 'scale=1280:720,format=yuv420p', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-an', naive);
+  assert.ok(chroma(out) > chroma(naive) * 1.15, `converted ${chroma(out).toFixed(1)} vs naive ${chroma(naive).toFixed(1)}`);
 });

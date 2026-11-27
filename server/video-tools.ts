@@ -12,7 +12,11 @@ import type { VideoFit } from '../shared/videos.ts';
 export class VideoError extends Error {}
 
 export type Container = 'mov' | 'matroska' | 'avi' | 'mpegts';
-export interface ProbeInfo { durationSec: number; width: number; height: number; fps: number; codec: string }
+export interface ProbeInfo {
+  durationSec: number; width: number; height: number; fps: number; codec: string;
+  /** colour transfer and primaries as ffprobe names them ('' when untagged): HLG/PQ/BT.2020 mean an HDR or wide-gamut source */
+  transfer?: string; primaries?: string;
+}
 
 export const OUT_W = 1280;
 export const OUT_H = 720;
@@ -103,7 +107,9 @@ export async function probe(file: string, o: { ffprobePath: string; container?: 
   const durationSec = Number(j.format?.duration ?? v.duration);
   if (!(durationSec > 0)) throw new VideoError("this video has no length (it may be damaged)");
   const fps = fraction(v.avg_frame_rate) > 0 ? fraction(v.avg_frame_rate) : fraction(v.r_frame_rate) > 0 ? fraction(v.r_frame_rate) : MAX_FPS;
-  return { durationSec, width: quarterTurn ? h : dw, height: quarterTurn ? dw : h, fps, codec: String(v.codec_name ?? '') };
+  const tag = (x: unknown) => (typeof x === 'string' && x !== 'unknown' ? x : '');
+  return { durationSec, width: quarterTurn ? h : dw, height: quarterTurn ? dw : h, fps, codec: String(v.codec_name ?? ''),
+    transfer: tag(v.color_transfer), primaries: tag(v.color_primaries) };
 }
 
 /** How the video is framed in 1280x720: cropped to fill, or whole over a blurred copy of itself. */
@@ -116,10 +122,21 @@ export function framing(p: ProbeInfo, fit: VideoFit): 'cover' | 'blurfill' {
 const SQUARE = "scale='trunc(iw*sar/2)*2':'trunc(ih/2)*2',setsar=1";
 const CROP_16_9 = "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)'";
 
+/** HDR (HLG, PQ) or BT.2020 sources, e.g. iPhone clips since the iPhone 12. */
+export const isWideColour = (p: ProbeInfo): boolean =>
+  p.transfer === 'arib-std-b67' || p.transfer === 'smpte2084' || p.primaries === 'bt2020';
+// BT.2020 -> BT.709 colour (8-bit). This ffmpeg has no zscale for a real tone map; HLG is built to look right on
+// an SDR curve, so converting its colours is enough. PQ (rarer on phones) comes out somewhat dark but not washed out.
+const TO_709 = 'colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:fast=0:format=yuv420p,';
+
+// Tag every frame BT.709 (the encoder flags alone don't reach the WebM for transfer and primaries).
+const TAG_709 = ',setparams=colorspace=bt709:color_trc=bt709:color_primaries=bt709:range=tv';
+
 export function filterGraph(p: ProbeInfo, fit: VideoFit): string {
-  const fps = p.fps > MAX_FPS + 0.5 ? `,fps=${MAX_FPS}` : '';
-  if (framing(p, fit) === 'cover') return `[0:v]${SQUARE},${CROP_16_9},scale=${OUT_W}:${OUT_H},setsar=1${fps}[v]`;
-  return `[0:v]${SQUARE},split=2[a][b];`
+  const fps = (p.fps > MAX_FPS + 0.5 ? `,fps=${MAX_FPS}` : '') + TAG_709;
+  const colour = isWideColour(p) ? TO_709 : '';
+  if (framing(p, fit) === 'cover') return `[0:v]${colour}${SQUARE},${CROP_16_9},scale=${OUT_W}:${OUT_H},setsar=1${fps}[v]`;
+  return `[0:v]${colour}${SQUARE},split=2[a][b];`
     + `[a]${CROP_16_9},scale=320:180,boxblur=10:2,eq=brightness=-0.12,scale=${OUT_W}:${OUT_H}[bg];`
     + `[b]scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];`
     + `[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1${fps}[v]`;
@@ -131,7 +148,8 @@ export function convertArgs(input: string, container: Container, output: string,
     '-protocol_whitelist', 'file', '-f', container, '-i', input,
     '-filter_complex', filterGraph(p, fit), '-map', '[v]', '-an', '-sn', '-dn', '-map_metadata', '-1',
     '-c:v', 'libvpx-vp9', '-crf', '32', '-b:v', '0', '-row-mt', '1', '-deadline', 'good', '-cpu-used', '4', '-g', '60',
-    '-pix_fmt', 'yuv420p', '-cues_to_front', '1', '-f', 'webm', output,
+    '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+    '-cues_to_front', '1', '-f', 'webm', output,
   ];
 }
 
