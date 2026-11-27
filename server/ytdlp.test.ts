@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { downloadVideo, isYoutubeUrl, resolveYtdlp, updateYtdlp, ytdlpAsset, ytdlpVersion } from './ytdlp.ts';
+import { downloadVideo, isYoutubeUrl, listPlaylist,resolveYtdlp, updateYtdlp, ytdlpAsset, ytdlpVersion } from './ytdlp.ts';
 import { VideoError } from './video-tools.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-ytdlp-'));
@@ -159,4 +159,66 @@ test('a live stream is refused with a clear message', async () => {
   const bin = fake(dir, `console.log('[download] abc: does not pass filter (!is_live & live_status!=is_upcoming), skipping ..');`);
   await assert.rejects(downloadVideo('https://youtu.be/abc', dir, { bin }),
     (e: unknown) => e instanceof VideoError && /live streams can't be added/i.test(e.message));
+});
+
+const listing = (o: unknown) => `console.log(${JSON.stringify(JSON.stringify(o))});`;
+const e = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ _type: 'url', ie_key: 'Youtube', id, title, duration: 61, ...extra });
+
+test('listPlaylist returns the title and playable entries in order, with safe arguments', async () => {
+  const dir = tmp();
+  const bin = fake(dir, listing({ _type: 'playlist', id: 'PLx1', title: 'Road trip', entries: [e('aaaaaaaaaaa', 'One'), e('bbbbbbbbbbb', 'Two', { duration: 7.5 })] }));
+  const r = await listPlaylist('PLx1', { bin });
+  assert.deepEqual(r, { title: 'Road trip', unavailable: 0, entries: [
+    { id: 'aaaaaaaaaaa', title: 'One', durationSec: 61 }, { id: 'bbbbbbbbbbb', title: 'Two', durationSec: 7.5 }] });
+  const argv = JSON.parse(fs.readFileSync(path.join(dir, 'argv.json'), 'utf8')) as string[];
+  for (const a of ['--ignore-config', '--flat-playlist', '-J']) assert.ok(argv.includes(a), a);
+  assert.equal(argv[argv.indexOf('--playlist-items') + 1], '1:500');
+  assert.equal(argv.at(-2), '--');
+  assert.equal(argv.at(-1), 'https://www.youtube.com/playlist?list=PLx1');
+});
+
+test('listPlaylist counts private, deleted, live and upcoming entries as unavailable', async () => {
+  const dir = tmp();
+  const bin = fake(dir, listing({ title: 'Mixed', entries: [
+    e('aaaaaaaaaaa', 'Good'), e('ccccccccccc', '[Private video]', { duration: null }), e('ddddddddddd', '[Deleted video]', { duration: null }),
+    e('eeeeeeeeeee', 'Live now', { live_status: 'is_live' }), e('fffffffffff', 'Soon', { live_status: 'is_upcoming' }),
+    e('ggggggggggg', 'Members', { availability: 'needs_auth' }), e('bad', 'Odd id'), e('hhhhhhhhhhh', 'Unlisted', { availability: 'unlisted' }),
+    null,
+  ] }));
+  const r = await listPlaylist('PLx1', { bin });
+  assert.deepEqual(r.entries.map((x) => x.id), ['aaaaaaaaaaa', 'hhhhhhhhhhh']);
+  assert.equal(r.unavailable, 7);
+});
+
+test('listPlaylist: a missing duration is null; a missing title becomes ""', async () => {
+  const dir = tmp();
+  const bin = fake(dir, listing({ entries: [{ id: 'aaaaaaaaaaa' }] }));
+  assert.deepEqual(await listPlaylist('PLx1', { bin }), { title: '', unavailable: 0, entries: [{ id: 'aaaaaaaaaaa', title: '', durationSec: null }] });
+});
+
+test('listPlaylist refuses a bad list id without running anything', async () => {
+  const dir = tmp();
+  const bin = fake(dir, listing({ entries: [] }));
+  await assert.rejects(listPlaylist('bad id', { bin }), VideoError);
+  await assert.rejects(listPlaylist('a', { bin }), VideoError);
+  assert.equal(fs.existsSync(path.join(dir, 'argv.json')), false);
+});
+
+test('listPlaylist: a yt-dlp error is a VideoError with its message', async () => {
+  const dir = tmp();
+  const bin = fake(dir, `console.error('ERROR: [youtube:tab] PLx1: The playlist does not exist.'); process.exit(1);`);
+  await assert.rejects(listPlaylist('PLx1', { bin }), (err: unknown) => err instanceof VideoError && /does not exist/.test(err.message));
+});
+
+test("listPlaylist: output that isn't JSON is a VideoError", async () => {
+  const dir = tmp();
+  const bin = fake(dir, `console.log('hello');`);
+  await assert.rejects(listPlaylist('PLx1', { bin }), VideoError);
+});
+
+test('listPlaylist: a hang past the timeout is "reading the playlist took too long"', async () => {
+  const dir = tmp();
+  const bin = fake(dir, `setTimeout(() => {}, 30000);`);
+  await assert.rejects(listPlaylist('PLx1', { bin, timeoutMs: 200 }),
+    (err: unknown) => err instanceof VideoError && err.message === 'reading the playlist took too long');
 });

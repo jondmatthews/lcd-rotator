@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runTool, VideoError } from './video-tools.ts';
-import { YT_HOSTS } from '../shared/youtube.ts';
+import { YT_HOSTS, YT_LIST_ID_RE, YT_VIDEO_ID_RE } from '../shared/youtube.ts';
 
 const FORMAT = 'bv*[height<=1080]/b[height<=1080]/bv*/b';   // video only when possible, at most 1080p when offered
 const UPDATE_TIMEOUT_MS = 120_000;
@@ -65,6 +65,49 @@ export async function downloadVideo(url: string, outDir: string,
   if (!file || !fs.existsSync(file)) throw new VideoError("yt-dlp finished but didn't say where the video went");
   if (path.dirname(path.resolve(file)) !== path.resolve(outDir)) throw new VideoError('yt-dlp wrote the video somewhere unexpected');
   return { file, title };
+}
+
+export interface PlaylistListing {
+  title: string;
+  entries: { id: string; title: string; durationSec: number | null }[];
+  /** private, deleted, members-only, live or upcoming entries: left out, since they'd only fail */
+  unavailable: number;
+}
+
+const LIST_SCAN = '1:500';   // enough to find 100 playable videos in any sane playlist, without walking huge ones
+const LIST_TIMEOUT_MS = 60_000;
+const GONE_TITLES = new Set(['[Private video]', '[Deleted video]']);
+const OPEN_AVAILABILITY = new Set([null, undefined, 'public', 'unlisted']);
+
+/** A playlist's title and videos, read with yt-dlp without downloading anything. */
+export async function listPlaylist(listId: string, o: { bin: string; timeoutMs?: number }): Promise<PlaylistListing> {
+  if (!YT_LIST_ID_RE.test(listId)) throw new VideoError("that isn't a YouTube playlist");
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), o.timeoutMs ?? LIST_TIMEOUT_MS);
+  const out: string[] = [];
+  try {
+    await runTool(o.bin, [
+      '--ignore-config', '--flat-playlist', '-J', '--playlist-items', LIST_SCAN, '--use-extractors', 'default,-generic',
+      '--', `https://www.youtube.com/playlist?list=${listId}`,
+    ], { signal: ac.signal, onStdoutLine: (l) => out.push(l) });
+  } catch (e) {
+    if (ac.signal.aborted) throw new VideoError('reading the playlist took too long');
+    throw e;
+  } finally { clearTimeout(timer); }
+  let data: { title?: unknown; entries?: unknown };
+  try { data = JSON.parse(out.join('\n')); } catch { throw new VideoError("yt-dlp's playlist listing couldn't be read"); }
+  const entries: PlaylistListing['entries'] = [];
+  let unavailable = 0;
+  for (const raw of Array.isArray(data?.entries) ? data.entries : []) {
+    const x = (raw ?? {}) as { id?: unknown; title?: unknown; duration?: unknown; live_status?: unknown; availability?: unknown };
+    const title = typeof x.title === 'string' ? x.title : '';
+    const ok = typeof x.id === 'string' && YT_VIDEO_ID_RE.test(x.id) && !GONE_TITLES.has(title)
+      && x.live_status !== 'is_live' && x.live_status !== 'is_upcoming' && OPEN_AVAILABILITY.has(x.availability as string);
+    if (!ok) { unavailable++; continue; }
+    const d = typeof x.duration === 'number' && Number.isFinite(x.duration) && x.duration > 0 ? x.duration : null;
+    entries.push({ id: x.id as string, title, durationSec: d });
+  }
+  return { title: typeof data?.title === 'string' ? data.title : '', entries, unavailable };
 }
 
 export function ytdlpAsset(platform: NodeJS.Platform, arch: string): string | null {
