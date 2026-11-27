@@ -1,6 +1,6 @@
 # YouTube Playlist Import — Design (short)
 
-Date: 2026-11-26 · Status: draft · Builds on `2026-11-26-video-slides-design.md` and
+Date: 2026-11-26 · Status: approved 2026-11-26 · Builds on `2026-11-26-video-slides-design.md` and
 `2026-11-26-multiple-playlists-design.md`.
 
 **Intent.** Jon wants to paste a YouTube playlist link and have all its videos added, instead of pasting
