@@ -1,6 +1,9 @@
 // Pure helpers for editing the slide list on the Slides page.
 import type { SlideTypeInfo } from './api.ts';
 import type { SlideInstance } from '../shared/protocol.ts';
+import type { SettingField } from '../display/slide-api.ts';
+import { formatDuration } from './format.ts';
+import { isActive } from './SettingsForm.ts';
 
 export const MIN_DURATION_SEC = 3;
 export const MAX_DURATION_SEC = 86_400;
@@ -39,4 +42,26 @@ export function validateDraft(list: SlideInstance[]): string | null {
     }
   }
   return null;
+}
+
+/**
+ * One line describing a slide, e.g. "20 s · Austin, Texas" or, for a video slide, "Up to 1 min each · Plays Main
+ * · Videos per visit 2". Settings that don't apply (a `when` switch is off) are left out.
+ */
+export function slideSummary(s: SlideInstance, fields: SettingField[], playlists: { id: string; name: string }[]): string {
+  const dur = s.type === 'video' ? `Up to ${formatDuration(s.durationSec)} each` : formatDuration(s.durationSec);
+  const parts = fields.filter((f) => isActive(f, fields, s.settings)).map((f) => {
+    const v = s.settings[f.key] ?? f.default;
+    if (v === null || v === undefined || v === '') return '';
+    switch (f.kind) {
+      case 'location': return String((v as { name?: string }).name ?? '');
+      case 'select': return f.options?.find((o) => o.value === v)?.label ?? String(v);
+      case 'boolean': return v === true ? f.label : '';
+      case 'number': case 'duration': return `${f.label} ${String(v)}`;
+      case 'text': return String(v);
+      case 'playlist': return `Plays ${(playlists.find((p) => p.id === v) ?? playlists.find((p) => p.id === 'main'))?.name ?? 'Main'}`;
+      default: return '';
+    }
+  });
+  return [dur, ...parts].filter(Boolean).join(' · ');
 }

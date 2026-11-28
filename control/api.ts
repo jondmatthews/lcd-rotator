@@ -9,7 +9,7 @@ import type {
   Command, DisplayConfig, Prefs, Role, SensorInfo, SensorMap, SensorRole, SlideInstance,
 } from '../shared/protocol.ts';
 
-export interface SlideTypeInfo { type: string; name: string; version: string; settings: SettingField[] }
+export interface SlideTypeInfo { type: string; name: string; description?: string; version: string; settings: SettingField[] }
 export interface ClientInfo { id: number; role: Role; displayVersion: string; loaderVersion: string; bootPath: string; viewport: [number, number]; connectedAt: number }
 export interface CurrentStatus { role: Role; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId?: string | null; at: number }
 export interface State { config: DisplayConfig; clients: ClientInfo[]; current: CurrentStatus | null; displayVersion: string | null }

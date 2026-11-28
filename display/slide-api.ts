@@ -13,6 +13,8 @@ export interface SettingField {
   options?: { value: string; label: string }[];
   min?: number;
   max?: number;
+  /** Only applies while the boolean setting with this key is on: hidden in the form and the summary otherwise. */
+  when?: string;
 }
 
 export interface SlideContext {
@@ -51,6 +53,8 @@ export interface MountedSlide {
 export interface SlideModule {
   type: string;
   name: string;
+  /** One line for the Slides page's Add-slide menu. */
+  description: string;
   version: string;
   settings: SettingField[];
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide;

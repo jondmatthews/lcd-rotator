@@ -91,7 +91,7 @@ export function Now() {
           </button>`;
         })}
       </div>
-      ${enabled.length > 1 && html`<div class="queue-foot">Tap a slide to show it now.</div>`}
+      ${enabled.length > 1 && html`<div class="queue-foot">Click a slide to show it now.</div>`}
     </section>
 
     <details class="card flush disclosure logs-card">

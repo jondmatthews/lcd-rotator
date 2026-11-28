@@ -277,7 +277,7 @@ export function createServer(opts: ServerOpts): http.Server {
         return sendJson(res, 200, config2);
       }
       case 'GET /api/slide-types':
-        return sendJson(res, 200, [...registry.values()].map((m) => ({ type: m.type, name: m.name, version: m.version, settings: m.settings })));
+        return sendJson(res, 200, [...registry.values()].map((m) => ({ type: m.type, name: m.name, description: m.description, version: m.version, settings: m.settings })));
       case 'GET /api/sensors': {
         const st = store.getSensorState();
         const live = hub.sensorValues();   // the saved catalog's values are a snapshot; overlay the LCD's latest

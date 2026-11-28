@@ -19,6 +19,7 @@ const fpsSetting = (v: unknown) =>
 const testCard: SlideModule = {
   type: 'test-card',
   name: 'Frame-rate test card',
+  description: "A moving pattern for checking the LCD's frame rate.",
   version: '1.0.0',
   settings: [{ key: 'fps', label: 'Frame rate', kind: 'number', default: 30, min: MIN_FPS, max: MAX_FPS }],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {

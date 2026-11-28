@@ -126,6 +126,7 @@ const gauge = (label: string, temp: SensorRole, load: SensorRole) => `
 const systemStats: SlideModule = {
   type: 'system-stats',
   name: 'System stats',
+  description: "CPU, GPU and coolant readings from your PC's sensors.",
   version: '1.2.0',
   settings: [],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {

@@ -23,7 +23,7 @@ function harness(extra: Record<string, SlideModule> = {}) {
   const fps: number[] = [];
   const log: Logger = { debug() {}, info() {}, warn() {}, error: (m) => { errors.push(m); } };
   const mod = (type: string, over: Partial<MountedSlide> = {}): SlideModule => ({
-    type, name: type, version: '1', settings: [],
+    type, name: type, description: 'A stub slide for tests.', version: '1', settings: [],
     mount: (el, ctx) => {
       calls.push(`mount:${ctx.settings.tag ?? type}`);
       el.textContent = type;

@@ -1,32 +1,16 @@
+// The rotation: which slides the LCD shows, in what order, and their settings. Changes save as you go
+// (a moment after the last edit), like every other page; Remove can be undone for a few seconds.
 import { html } from 'htm/preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { api, ApiError, type SlideTypeInfo } from '../api.ts';
+import { api as defaultApi, ApiError, type Api, type SlideTypeInfo } from '../api.ts';
 import { SettingsForm, type SensorOption } from '../SettingsForm.ts';
-import { MAX_DURATION_SEC, MIN_DURATION_SEC, move, newInstance, validateDraft } from '../slide-edit.ts';
+import { MAX_DURATION_SEC, MIN_DURATION_SEC, move, newInstance, slideSummary, validateDraft } from '../slide-edit.ts';
 import { isUsable } from '../../shared/sensor-roles.ts';
 import type { DisplayConfig, SlideInstance } from '../../shared/protocol.ts';
-import type { SettingField } from '../../display/slide-api.ts';
 import { Icon } from '../icons.ts';
-import { formatDuration } from '../format.ts';
-import { ConfirmDialog, Empty, Notice, explain } from '../ui.ts';
+import { Empty, Menu, Notice, explain } from '../ui.ts';
 
-type Msg = { kind: 'error' | 'saved'; text: string };
-
-/** One line describing a slide's settings, e.g. "Ann Arbor, Michigan" or "Frame rate 30". */
-function summarize(fields: SettingField[], settings: Record<string, unknown>): string {
-  return fields.map((f) => {
-    const v = settings[f.key] ?? f.default;
-    if (v === null || v === undefined || v === '') return '';
-    switch (f.kind) {
-      case 'location': return String((v as { name?: string }).name ?? '');
-      case 'select': return f.options?.find((o) => o.value === v)?.label ?? String(v);
-      case 'boolean': return v === true ? f.label : '';
-      case 'number': case 'duration': return `${f.label} ${String(v)}`;
-      case 'text': return String(v);
-      default: return '';
-    }
-  }).filter(Boolean).join(' · ');
-}
+type Status = { kind: 'idle' | 'saving' | 'saved' | 'problem' | 'error'; text: string };
 
 function Duration(p: { value: number; set(n: number): void; label?: string }) {
   const step = (d: number) => p.set(Math.min(MAX_DURATION_SEC, Math.max(MIN_DURATION_SEC, (Number.isFinite(p.value) ? p.value : 0) + d)));
@@ -43,25 +27,28 @@ function Duration(p: { value: number; set(n: number): void; label?: string }) {
   </div>`;
 }
 
-export function Slides() {
+const same = (a: SlideInstance[], b: SlideInstance[]) => JSON.stringify(a) === JSON.stringify(b);
+
+export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
+  const api = props.apiImpl ?? defaultApi;
+  const delay = props.saveDelayMs ?? 600;
   const [types, setTypes] = useState<SlideTypeInfo[]>([]);
-  const [base, setBase] = useState<DisplayConfig | null>(null);   // last saved/loaded config
+  const [base, setBase] = useState<DisplayConfig | null>(null);   // the last config the server confirmed
   const [draft, setDraft] = useState<SlideInstance[]>([]);
   const [open, setOpen] = useState<string | null>(null);
-  const [pendingRemove, setPendingRemove] = useState<SlideInstance | null>(null);
-  const [addType, setAddType] = useState('');
+  const [undo, setUndo] = useState<{ slide: SlideInstance; index: number } | null>(null);
   const [sensorOptions, setSensorOptions] = useState<SensorOption[]>([]);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: 'idle', text: '' });
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const msgTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(msgTimer.current), []);
-
-  const flash = (m: Msg | null) => {
-    clearTimeout(msgTimer.current);
-    setMsg(m);
-    if (m?.kind === 'saved') msgTimer.current = setTimeout(() => setMsg(null), 3500);
-  };
+  const baseRef = useRef(base);
+  const draftRef = useRef(draft);
+  baseRef.current = base;
+  draftRef.current = draft;
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const again = useRef(false);
+  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(undoTimer.current); }, []);
 
   const load = async () => {
     try {
@@ -69,50 +56,89 @@ export function Slides() {
       setTypes(t);
       setBase(s.config);
       setDraft(s.config.slides);
-      if (!addType && t[0]) setAddType(t[0].type);
       setLoadError(null);
-      flash(null);
     } catch (e) { setLoadError(e instanceof Error ? e.message : String(e)); }
     api.getSensors().then((x) => setSensorOptions(x.catalog.filter(isUsable).map((c) => ({ id: c.id, label: `${c.device} / ${c.name}` })))).catch(() => {});
   };
   useEffect(() => { void load(); }, []);
 
+  /** Save what's on the page now. One save at a time; edits made meanwhile are saved right after it. */
+  const saveNow = async (): Promise<void> => {
+    clearTimeout(timer.current);
+    if (inFlight.current) { again.current = true; return inFlight.current; }
+    const run = (async () => {
+      do {
+        again.current = false;
+        const b = baseRef.current;
+        const sent = draftRef.current;
+        if (!b || same(b.slides, sent)) break;
+        const problem = validateDraft(sent);
+        if (problem) { setStatus({ kind: 'problem', text: problem }); break; }
+        setStatus({ kind: 'saving', text: 'Saving…' });
+        try {
+          const cfg = await api.putSlides(b.slidesVersion, sent);
+          baseRef.current = cfg;
+          setBase(cfg);
+          if (draftRef.current === sent) { draftRef.current = cfg.slides; setDraft(cfg.slides); }
+          setStatus({ kind: 'saved', text: 'Saved · the LCD updates in a moment' });
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 409) {
+            const cfg = (e.body as { config: DisplayConfig }).config;
+            baseRef.current = cfg;
+            draftRef.current = cfg.slides;
+            setBase(cfg);
+            setDraft(cfg.slides);
+            setStatus({ kind: 'error', text: 'Changed somewhere else, so the latest list is loaded. Make your change again.' });
+          } else setStatus({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) });
+          break;
+        }
+      } while (again.current);
+    })();
+    inFlight.current = run;
+    try { await run; } finally { inFlight.current = null; }
+  };
+
+  // Every change saves itself a moment later, so typing a number doesn't send each keystroke.
+  useEffect(() => {
+    if (!base || same(base.slides, draft)) return;
+    clearTimeout(timer.current);
+    const problem = validateDraft(draft);
+    if (problem) { setStatus({ kind: 'problem', text: problem }); return; }
+    timer.current = setTimeout(() => { void saveNow(); }, delay);
+  }, [draft]);
+
   const typeOf = (t: string) => types.find((x) => x.type === t);
-  const dirty = base !== null && JSON.stringify(base.slides) !== JSON.stringify(draft);
-  const problem = validateDraft(draft);
-  const patch = (id: string, p: Partial<SlideInstance>) => { setDraft(draft.map((s) => (s.id === id ? { ...s, ...p } : s))); if (msg?.kind === 'saved') flash(null); };
-  const changed = (s: SlideInstance) => JSON.stringify(base?.slides.find((b) => b.id === s.id)) !== JSON.stringify(s);
+  const playlists = (base?.playlists ?? []).map((p) => ({ id: p.id, name: p.name }));
+  const patch = (id: string, p: Partial<SlideInstance>) => setDraft((d) => d.map((s) => (s.id === id ? { ...s, ...p } : s)));
 
-  const save = async () => {
-    if (!base || problem) return;
-    setSaving(true);
-    try {
-      const cfg = await api.putSlides(base.slidesVersion, draft);
-      setBase(cfg); setDraft(cfg.slides); flash({ kind: 'saved', text: 'Saved. The LCD updates in a moment.' });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        const cfg = (e.body as { config: DisplayConfig }).config;
-        setBase(cfg); setDraft(cfg.slides); flash({ kind: 'error', text: 'Changed somewhere else, so the latest list is loaded. Make your edit again.' });
-      } else flash({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) });
-    } finally { setSaving(false); }
+  const remove = (s: SlideInstance) => {
+    const index = draft.findIndex((x) => x.id === s.id);
+    setDraft(draft.filter((x) => x.id !== s.id));
+    setOpen(null);
+    setUndo({ slide: s, index });
+    clearTimeout(undoTimer.current);
+    undoTimer.current = setTimeout(() => setUndo(null), 8000);
   };
-
-  const remove = (s: SlideInstance) => setPendingRemove(s);
-  const confirmRemove = () => {
-    const s = pendingRemove;
-    setPendingRemove(null);
-    if (s) { setDraft(draft.filter((x) => x.id !== s.id)); setOpen(null); }
+  const undoRemove = () => {
+    if (!undo) return;
+    const next = draft.slice();
+    next.splice(Math.min(undo.index, next.length), 0, undo.slide);
+    setDraft(next);
+    setUndo(null);
   };
-
-  const add = () => {
-    const t = typeOf(addType);
-    if (!t) return;
+  const add = (t: SlideTypeInfo) => {
     const inst = newInstance(t, draft);
     setDraft([...draft, inst]);
     setOpen(inst.id);
   };
-
-  const showNow = (s: SlideInstance) => api.command({ name: 'goto', slideId: s.id }).catch((e) => flash({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) }));
+  const showNow = async (s: SlideInstance) => {
+    try {
+      await new Promise((r) => setTimeout(r, 0));   // let an edit made just before the click render first
+      await saveNow();
+      await api.command({ name: 'goto', slideId: s.id });
+    }
+    catch (e) { setStatus({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) }); }
+  };
 
   if (!base) {
     return html`<div class="page">
@@ -120,22 +146,27 @@ export function Slides() {
     </div>`;
   }
 
-  const showBar = dirty || saving || msg !== null;
   return html`<div class="page slides-page">
-    <p class="lead">The LCD shows these in order, top to bottom. Tap a slide to change it.</p>
+    <div class="lead-row">
+      <p class="lead">The LCD shows these in order, top to bottom. Click a slide to change it.</p>
+      <span class=${`save-status ${status.kind}`} data-testid="save-status" role="status">
+        ${status.kind === 'saved' && html`<${Icon} name="check" size=${16} />`}${(status.kind === 'problem' || status.kind === 'error') && html`<${Icon} name="alert" size=${16} />`}
+        ${status.text}</span>
+    </div>
+    ${undo && html`<${Notice} kind="info" action=${{ label: 'Undo', run: undoRemove }}>Removed ${typeOf(undo.slide.type)?.name ?? undo.slide.type}.<//>`}
     <section class="card flush" aria-label="Rotation">
       <div class="rows">
-        ${draft.length === 0 && html`<${Empty} title="No slides yet">Pick a type below and add one.<//>`}
+        ${draft.length === 0 && html`<${Empty} title="No slides yet">Add one below.<//>`}
         ${draft.map((s, i) => {
           const t = typeOf(s.type);
           const isOpen = open === s.id;
-          const sum = [formatDuration(s.durationSec), summarize(t?.settings ?? [], s.settings)].filter(Boolean).join(' · ');
+          const sum = slideSummary(s, t?.settings ?? [], playlists);
           return html`<div class=${`slide ${isOpen ? 'open' : ''} ${s.enabled ? '' : 'off'}`} data-slide=${s.id}>
             <div class="slide-head">
               <button type="button" class="slide-open" data-open aria-expanded=${isOpen} onClick=${() => setOpen(isOpen ? null : s.id)}>
                 <span class="chev"><${Icon} name="chevron" size=${20} /></span>
                 <span class="slide-text">
-                  <span class="slide-name" style="display:flex;align-items:center;gap:8px">${t?.name ?? s.type}${changed(s) && html`<span class="dirty-dot" title="Unsaved change"></span>`}</span>
+                  <span class="slide-name">${t?.name ?? s.type}</span>
                   <span class="slide-sum" style="display:block">${s.enabled ? sum : `Off · ${sum}`}</span>
                 </span>
               </button>
@@ -150,13 +181,13 @@ export function Slides() {
                 label=${s.type === 'video' ? 'Each video plays up to' : undefined} />
               <${SettingsForm} fields=${t?.settings ?? []} value=${s.settings}
                 onChange=${(v: Record<string, unknown>) => patch(s.id, { settings: v })} geocode=${api.geocode} sensorOptions=${sensorOptions}
-                playlistOptions=${(base?.playlists ?? []).map((p) => ({ id: p.id, name: p.name }))} />
+                playlistOptions=${playlists} />
               <div class="panel-actions">
                 <button type="button" class="btn icon-only" onClick=${() => setDraft(move(draft, s.id, -1))} disabled=${i === 0} aria-label="Move up" title="Move up"><${Icon} name="up" /></button>
                 <button type="button" class="btn icon-only" onClick=${() => setDraft(move(draft, s.id, 1))} disabled=${i === draft.length - 1} aria-label="Move down" title="Move down"><${Icon} name="down" /></button>
                 <span class="spacer"></span>
-                <button type="button" class="btn" onClick=${() => showNow(s)} disabled=${dirty || !s.enabled}
-                  title=${dirty ? 'Save first' : !s.enabled ? 'Turn it on first' : 'Show this on the LCD now'}><${Icon} name="eye" size=${18} />Show now</button>
+                <button type="button" class="btn" onClick=${() => showNow(s)} disabled=${!s.enabled}
+                  title=${!s.enabled ? 'Turn it on first' : 'Show this on the LCD now'}><${Icon} name="eye" size=${18} />Show now</button>
               </div>
               <div class="panel-foot">
                 <span class="mono faint">${s.id}</span>
@@ -167,30 +198,10 @@ export function Slides() {
         })}
       </div>
       <div class="add-row">
-        <select value=${addType} onChange=${(e: Event) => setAddType((e.target as HTMLSelectElement).value)} aria-label="Slide type">
-          ${types.map((t) => html`<option value=${t.type}>${t.name}</option>`)}
-        </select>
-        <button type="button" class="btn" data-testid="add" onClick=${add}><${Icon} name="plus" size=${18} />Add slide</button>
+        <${Menu} align="left" triggerClass="btn" label=${html`<${Icon} name="plus" size=${18} />Add slide`} items=${() => types.map((t) => html`
+          <button type="button" class="menu-item" role="menuitem" data-add-type=${t.type} onClick=${() => add(t)}>
+            ${t.name}${t.description && html`<span class="menu-sub">${t.description}</span>`}</button>`)} />
       </div>
     </section>
-
-    ${showBar && html`<div class="savebar" role="region" aria-label="Save changes">
-      <div class="savebar-inner">
-        ${msg && !dirty
-          ? html`<div class=${`savebar-msg ${msg.kind}`}><${Icon} name=${msg.kind === 'saved' ? 'check' : 'alert'} size=${18} /><span>${msg.text}</span></div>
-              ${msg.kind === 'error' && html`<button type="button" class="btn sm ghost" onClick=${() => flash(null)}>OK</button>`}`
-          : html`<div class=${`savebar-msg ${problem ? 'problem' : msg?.kind === 'error' ? 'error' : ''}`}>
-                ${problem || msg?.kind === 'error' ? html`<${Icon} name="alert" size=${18} />` : html`<span class="dirty-dot"></span>`}
-                <span>${problem ?? (msg?.kind === 'error' ? msg.text : 'Unsaved changes')}</span></div>
-              <button type="button" class="btn ghost" onClick=${() => load()} disabled=${saving}>Discard</button>
-              <button type="button" class="btn primary" data-testid="save" onClick=${save} disabled=${!dirty || !!problem || saving}>${saving ? 'Saving…' : 'Save'}</button>`}
-      </div>
-    </div>`}
-
-    <${ConfirmDialog} open=${pendingRemove !== null} danger=${true} confirmLabel="Remove"
-      title=${`Remove ${pendingRemove ? typeOf(pendingRemove.type)?.name ?? pendingRemove.type : 'slide'}?`}
-      onConfirm=${confirmRemove} onCancel=${() => setPendingRemove(null)}>
-      It leaves the rotation when you save. Until then you can still Discard.
-    <//>
   </div>`;
 }

@@ -170,6 +170,7 @@ export function dayPosition(d: Date, width = DAY_W): number {
 const clockWeather: SlideModule = {
   type: 'clock-weather',
   name: 'Clock & weather',
+  description: 'The time and date, with the weather for a place you pick.',
   version: '1.2.0',
   settings: [{ key: 'location', label: 'Weather location', kind: 'location', default: null }],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
