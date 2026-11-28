@@ -52,7 +52,8 @@ export function createApodServer(o: { baseUrl?: string; libraryUrl?: string } = 
     catch { return { e: null, stop: true }; }
     if (r.status === 429 || r.status >= 500) return { e: null, stop: true };
     if (!r.ok) return { e: null, stop: false };
-    return { e: await r.json() as Record<string, unknown>, stop: false };
+    try { return { e: await r.json() as Record<string, unknown>, stop: false }; }
+    catch { return { e: null, stop: true }; }   // not JSON: APOD is having trouble
   }
 
   /** Download a picture and make it current (the old file is removed). */
@@ -79,9 +80,11 @@ export function createApodServer(o: { baseUrl?: string; libraryUrl?: string } = 
       if (stop) return false;
       const d = e && typeof e.date === 'string' && DATE_RE.test(e.date) ? e.date : (date ?? today);
       if (e && e.media_type === 'image' && typeof e.url === 'string' && /^https:\/\//.test(e.url) && !isPlaceholder(e)) {
-        if (current?.date === d && current.source === 'NASA APOD') { current = { ...current, forDay: today }; return true; }
+        // An older day (today's isn't posted yet, or was a video) is shown but looked at again later.
+        const forDay = d === today ? today : '';
+        if (current?.date === d && current.source === 'NASA APOD') { current = { ...current, forDay }; return true; }
         await save(e.url, { date: d, title: String(e.title ?? ''), explanation: String(e.explanation ?? ''),
-          credit: typeof e.copyright === 'string' ? e.copyright.replace(/\s+/g, ' ').trim() : null, source: 'NASA APOD', forDay: today });
+          credit: typeof e.copyright === 'string' ? e.copyright.replace(/\s+/g, ' ').trim() : null, source: 'NASA APOD', forDay });
         return true;
       }
       date = dayBefore(d);   // a video, a placeholder, or no answer: look at the day before

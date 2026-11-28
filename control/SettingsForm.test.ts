@@ -128,7 +128,7 @@ test('options can come from the slide\'s server part (select and multi)', async 
   const { root } = mount(fields, { cam: 'b' }, { loadOptions: async (src: string) => { asked.push(src); return [{ value: 'a', label: 'Front door' }, { value: 'b', label: 'Garage' }]; } });
   for (let i = 0; i < 30 && !root.querySelector('input[data-multi="cams"]'); i++) await tick(10);
   const sel = root.querySelector('select[data-key="cam"]') as unknown as HTMLSelectElement;
-  assert.deepEqual([...sel.querySelectorAll('option')].map((o) => o.textContent), ['Front door', 'Garage']);
+  assert.deepEqual([...sel.querySelectorAll('option')].map((o) => o.textContent), ['Choose…', 'Front door', 'Garage']);
   assert.equal(sel.value, 'b');
   assert.equal(root.querySelectorAll('input[data-multi="cams"]').length, 2);
   assert.ok(asked.length >= 1 && asked.every((x) => x === '/cameras'));
@@ -144,4 +144,16 @@ test('photos: the album field is drawn by the page (it needs the slide)', () => 
   const fields: SettingField[] = [{ key: 'album', label: 'Photos', kind: 'photos', default: null }];
   const { root } = mount(fields, {}, { renderPhotos: () => html`<div data-testid="album">album here</div>` });
   assert.equal(root.querySelector('[data-testid="album"]')?.textContent, 'album here');
+});
+
+test('options that fail to load say why; a loaded select starts with a "choose" placeholder', async () => {
+  const fields: SettingField[] = [
+    { key: 'cam', label: 'Camera', kind: 'select', default: '', source: '/cameras' },
+    { key: 'cams', label: 'Cameras', kind: 'multi', default: [], source: '/bad' },
+  ];
+  const { root } = mount(fields, {}, { loadOptions: async (src: string) => { if (src === '/bad') throw new Error('Add a UniFi Protect key in Settings'); return [{ value: 'a', label: 'Front' }]; } });
+  for (let i = 0; i < 30 && !/Protect key/.test(root.textContent ?? ''); i++) await tick(10);
+  assert.match(root.textContent!, /Add a UniFi Protect key in Settings/);
+  const sel = root.querySelector('select[data-key="cam"]') as unknown as HTMLSelectElement;
+  assert.deepEqual([...sel.querySelectorAll('option')].map((o) => o.textContent), ['Choose…', 'Front']);
 });

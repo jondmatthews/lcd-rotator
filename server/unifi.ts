@@ -66,7 +66,8 @@ export function createUnifi(o: { host(): string; key(app: UnifiApp): string | nu
     },
     async bytes(app, path) {
       const r = await get(app, path, 'image/jpeg,image/*');
-      return { body: r.body, contentType: r.contentType || 'image/jpeg' };
+      if (!/^image\//i.test(r.contentType)) throw new UnifiError(`UniFi ${NAMES[app]} sent something that's not a picture`, 'http');
+      return { body: r.body, contentType: r.contentType };
     },
   };
 }

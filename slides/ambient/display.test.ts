@@ -44,3 +44,32 @@ test('animates only while shown; the clock can be off or on', () => {
   m.destroy();
   void win.happyDOM.close();
 });
+
+test('a preview on the control page draws once and never starts an animation loop', () => {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  win.document.body.appendChild(root as any);
+  let frames = 0;
+  (win as unknown as { requestAnimationFrame: (cb: FrameRequestCallback) => unknown }).requestAnimationFrame = () => { frames++; return 1; };
+  const ctx = { settings: { style: 'flow', clock: 'off' }, prefs: {}, now: () => 0, thumb: true, log: { warn() {} } } as unknown as SlideContext;
+  const m = slide.mount(root, ctx);
+  m.show();
+  assert.equal(frames, 0);
+  m.destroy();
+  void win.happyDOM.close();
+});
+
+test('paints at most 30 times a second however often the browser asks', () => {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  win.document.body.appendChild(root as any);
+  const queue: FrameRequestCallback[] = [];
+  (win as unknown as { requestAnimationFrame: (cb: FrameRequestCallback) => unknown }).requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
+  const ctx = { settings: { style: 'stars', clock: 'off' }, prefs: {}, now: () => 0, thumb: false, log: { warn() {} } } as unknown as SlideContext;
+  const m = slide.mount(root, ctx) as ReturnType<typeof slide.mount> & { painted(): number };
+  m.show();
+  for (let t = 0; t <= 1000; t += 1000 / 120) queue.shift()?.(t);   // a 120 Hz display for one second
+  assert.ok(m.painted() <= 31 && m.painted() >= 28, `painted ${m.painted()} times`);
+  m.destroy();
+  void win.happyDOM.close();
+});

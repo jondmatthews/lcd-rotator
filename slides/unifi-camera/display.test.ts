@@ -55,3 +55,28 @@ test('nothing chosen: says where to pick a camera', async () => {
   m.destroy();
   await win.happyDOM.close();
 });
+
+test('cycle: the next camera\'s picture loads before it replaces the current one (no black between)', async () => {
+  const { root, m, win } = await mount({ mode: 'cycle', cameras: ['c1', 'c2'], seconds: 3, names: true, refresh: '5' });
+  try {
+    (root.querySelector('.uc-tile img') as HTMLImageElement).setAttribute('src', 'http://srv/shown-c1.jpg');
+    m.skip!();
+    const tile = root.querySelector('.uc-tile') as HTMLElement;
+    assert.equal(tile.querySelector('img')!.getAttribute('src'), 'http://srv/shown-c1.jpg', 'still the old picture until the new one has loaded');
+    assert.equal(tile.dataset.camera, 'c1');
+  } finally { m.destroy(); await win.happyDOM.close(); }
+});
+
+test('a preview on the control page loads one picture and does not keep polling', async () => {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  win.document.body.appendChild(root as any);
+  const ctx = { slideId: 'unifi-camera-1', settings: { mode: 'one', camera: 'c1', refresh: '1' }, prefs: {}, now: () => 0, thumb: true,
+    api: async () => Response.json([]), apiUrl: (p: string) => `http://srv${p}`, log: { warn() {} } } as unknown as SlideContext;
+  let intervals = 0;
+  const real = win.setInterval.bind(win);
+  (win as unknown as { setInterval: (...a: unknown[]) => unknown }).setInterval = (...a: unknown[]) => { intervals++; return (real as (...b: unknown[]) => unknown)(...a); };
+  const m = slide.mount(root, ctx);
+  m.show();
+  try { assert.equal(intervals, 0); } finally { m.destroy(); await win.happyDOM.close(); }
+});

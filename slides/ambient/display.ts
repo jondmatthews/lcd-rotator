@@ -64,7 +64,12 @@ const ambient: SlideModule = {
     try { g = canvas.getContext('2d'); } catch { g = null; }
     const rand = Math.random;
     const stars = makeStars(420, rand);
-    const accent = () => rgbOf(win.getComputedStyle(root).getPropertyValue('--accent') || '#5cc4f5');
+    // The theme's accent, read when shown or updated (not every frame).
+    let accentRgb: [number, number, number] = [92, 196, 245];
+    const readAccent = () => { try { accentRgb = rgbOf(win.getComputedStyle(root).getPropertyValue('--accent') || '#5cc4f5'); } catch { /* keep the last */ } };
+    const accent = () => accentRgb;
+    let paints = 0;
+    let lastPaint = -Infinity;
     const speed = () => (settings.speed === 'slow' ? 0.45 : 1);
 
     const paintStars: Painter = (c, _t, dt) => {
@@ -130,12 +135,15 @@ const ambient: SlideModule = {
     };
     const painter = (): Painter => (settings.style === 'flow' ? paintFlow : settings.style === 'aurora' ? paintAurora : paintStars);
 
+    /** One animation step. The browser may ask 60–120 times a second; paint at most 30 (the LCD's rate). */
     const frame = (t: number) => {
-      raf = 0;
-      const dt = last ? Math.min(100, t - last) : 16;
-      last = t;
-      if (g) painter()(g, t, dt);
       raf = win.requestAnimationFrame(frame);
+      if (t - lastPaint < 1000 / 30 - 1) return;
+      const dt = last ? Math.min(100, t - last) : 33;
+      last = t;
+      lastPaint = t;
+      paints++;
+      if (g) painter()(g, t, dt);
     };
     const renderClock = () => {
       const pos = settings.clock === 'off' ? null : settings.clock === 'center' ? 'center' : 'corner';
@@ -146,19 +154,26 @@ const ambient: SlideModule = {
       if (raf) win.cancelAnimationFrame(raf);
       raf = 0;
       last = 0;
+      lastPaint = -Infinity;
       clearInterval(clockTimer);
     };
     return {
       fps: 30,
+      painted: () => paints,
       show() {
         stop();
+        readAccent();
         if (g) { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); }
-        raf = win.requestAnimationFrame(frame);
         renderClock();
+        if (ctx.thumb) {   // a preview on the control page: one still frame, no loop
+          if (g) for (let i = 0; i < 40; i++) painter()(g, i * 33, 33);
+          return;
+        }
+        raf = win.requestAnimationFrame(frame);
         clockTimer = setInterval(renderClock, 1000);
       },
       hide: stop,
-      update(s, p) { settings = s; prefs = p; renderClock(); },
+      update(s, p) { settings = s; prefs = p; readAccent(); renderClock(); },
       destroy: stop,
     };
   },

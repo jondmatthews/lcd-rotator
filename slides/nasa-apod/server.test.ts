@@ -120,3 +120,31 @@ test('APOD saying "too many requests" is asked once, not once per earlier day', 
   await part.handle({ method: 'GET', path: '/today', query: new URLSearchParams(), body: undefined });
   assert.equal(calls.filter((h) => h === 'api.test').length, 1);
 });
+
+test('before today\'s APOD is posted, yesterday\'s shows and today\'s is looked for again later', async () => {
+  let posted = false;
+  let now = Date.parse('2026-11-28T05:30:00Z');   // 00:30 in New York
+  const fetchImpl = (async (input: string | URL) => {
+    const u = new URL(String(input));
+    if (u.hostname === 'img.test') return new Response(new Uint8Array(JPEG), { headers: { 'Content-Type': 'image/jpeg' } });
+    const date = u.searchParams.get('date') ?? (posted ? '2026-11-28' : '2026-11-27');
+    return Response.json({ date, title: date === '2026-11-28' ? 'Today' : 'Yesterday', explanation: '', media_type: 'image', url: `https://img.test/${date}.jpg` });
+  }) as typeof fetch;
+  const part = createApodServer({ baseUrl: 'https://api.test', libraryUrl: 'https://lib.test' });
+  part.init!({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'apod-')), now: () => now, fetch: fetchImpl, secret: () => null, log() {} } as unknown as SlidePartContext);
+  const get = () => part.handle({ method: 'GET', path: '/today', query: new URLSearchParams(), body: undefined });
+  assert.equal(((await get()).body as { title: string }).title, 'Yesterday');
+  posted = true;
+  now += 31 * 60_000;
+  assert.equal(((await get()).body as { title: string }).title, 'Today');
+});
+
+test('a garbled APOD reply goes straight to the image library', async () => {
+  const calls: string[] = [];
+  const part = createApodServer({ baseUrl: 'https://api.test', libraryUrl: 'https://lib.test' });
+  part.init!({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'apod-')), now: () => Date.parse('2026-11-28T18:00:00Z'),
+    fetch: (async (input: string | URL) => { const u = new URL(String(input)); calls.push(u.hostname); return u.hostname === 'api.test' ? new Response('<html>oops</html>') : new Response('nope', { status: 503 }); }) as typeof fetch,
+    secret: () => null, log() {} } as unknown as SlidePartContext);
+  await part.handle({ method: 'GET', path: '/today', query: new URLSearchParams(), body: undefined });
+  assert.ok(calls.includes('lib.test'), JSON.stringify(calls));
+});

@@ -58,50 +58,72 @@ const unifiCamera: SlideModule = {
       const cams = camerasFor(settings);
       return settings.mode === 'cycle' && cams.length ? [cams[cycleAt % cams.length]!] : cams;
     };
+    const label = (tile: HTMLElement) => {
+      const name = tile.querySelector('.uc-name') as HTMLElement;
+      name.textContent = names.get(tile.dataset.camera ?? '') ?? '';
+      name.hidden = settings.names === false;
+    };
+    /**
+     * Load camera `id`'s next snapshot off-screen and swap it into the tile once it has arrived (the tile keeps
+     * its current picture meanwhile). A tile still waiting for one is left alone, so slow answers don't pile up.
+     */
+    const load = (tile: HTMLElement, id: string) => {
+      if (tile.dataset.pending) return;
+      tile.dataset.pending = '1';
+      const next = new win.Image();
+      next.onload = () => {
+        delete tile.dataset.pending;
+        (tile.querySelector('img') as HTMLImageElement).src = next.src;
+        tile.dataset.camera = id;
+        tile.removeAttribute('data-offline');
+        label(tile);
+      };
+      next.onerror = () => {
+        delete tile.dataset.pending;
+        if (tile.dataset.camera === id) tile.setAttribute('data-offline', '');
+      };
+      next.src = ctx.apiUrl(`/snapshot/${encodeURIComponent(id)}?t=${Date.now()}`);
+    };
+    /** Lay out a tile per camera on screen (after a settings change), and start loading their pictures. */
     const build = () => {
       const cams = onScreen();
       empty.hidden = cams.length > 0;
       if (!cams.length) { grid.innerHTML = ''; empty.textContent = 'Pick a camera for this slide on the Slides page'; return; }
       grid.dataset.n = String(cams.length);
-      grid.innerHTML = cams.map((id) => `<div class="uc-tile"><img alt=""><span class="uc-name"></span><span class="uc-off">Camera offline</span></div>`).join('');
+      grid.innerHTML = cams.map(() => '<div class="uc-tile"><img alt=""><span class="uc-name"></span><span class="uc-off">Camera offline</span></div>').join('');
       [...grid.querySelectorAll('.uc-tile')].forEach((t, i) => {
         const tile = t as HTMLElement;
         tile.dataset.camera = cams[i]!;
-        const name = tile.querySelector('.uc-name') as HTMLElement;
-        name.textContent = names.get(cams[i]!) ?? '';
-        name.hidden = settings.names === false;
+        label(tile);
+        load(tile, cams[i]!);
       });
-      refresh();
     };
-    /** Load each tile's next snapshot off-screen, then swap it in (or mark the camera offline). */
     const refresh = () => {
-      for (const t of grid.querySelectorAll('.uc-tile')) {
-        const tile = t as HTMLElement;
-        const id = tile.dataset.camera!;
-        const next = new win.Image();
-        next.onload = () => { (tile.querySelector('img') as HTMLImageElement).src = next.src; tile.removeAttribute('data-offline'); };
-        next.onerror = () => tile.setAttribute('data-offline', '');
-        next.src = ctx.apiUrl(`/snapshot/${encodeURIComponent(id)}?t=${Date.now()}`);
-      }
+      for (const t of grid.querySelectorAll('.uc-tile')) { const tile = t as HTMLElement; load(tile, tile.dataset.camera!); }
+    };
+    /** Cycle: the next camera's picture replaces the current one only once it has loaded. */
+    const step = () => {
+      const cams = camerasFor(settings);
+      const tile = grid.querySelector('.uc-tile') as HTMLElement | null;
+      if (!cams.length || !tile) return;
+      cycleAt++;
+      delete tile.dataset.pending;
+      load(tile, cams[cycleAt % cams.length]!);
     };
     const start = () => {
       win.clearInterval(refreshTimer);
       win.clearInterval(cycleTimer);
       build();
+      if (ctx.thumb) return;   // a preview on the control page: one picture, no polling
       refreshTimer = win.setInterval(refresh, (Number(settings.refresh) || 2) * 1000);
-      if (settings.mode === 'cycle') {
-        cycleTimer = win.setInterval(() => { cycleAt++; build(); }, Math.max(3, Number(settings.seconds) || 10) * 1000);
-      }
+      if (settings.mode === 'cycle') cycleTimer = win.setInterval(step, Math.max(3, Number(settings.seconds) || 10) * 1000);
     };
     const loadNames = async () => {
       try {
         const r = await ctx.api('/cameras');
         if (!r.ok) return;
         names = new Map((await r.json() as { value: string; label: string }[]).map((c) => [c.value, c.label.replace(/ \(offline\)$/, '')]));
-        for (const t of grid.querySelectorAll('.uc-tile')) {
-          const tile = t as HTMLElement;
-          (tile.querySelector('.uc-name') as HTMLElement).textContent = names.get(tile.dataset.camera!) ?? '';
-        }
+        for (const t of grid.querySelectorAll('.uc-tile')) label(t as HTMLElement);
       } catch { /* names are a nicety */ }
     };
     const stop = () => { visible = false; win.clearInterval(refreshTimer); win.clearInterval(cycleTimer); };
@@ -110,7 +132,7 @@ const unifiCamera: SlideModule = {
       hide: stop,
       update(s) { settings = s; if (visible) start(); },
       destroy: stop,
-      skip() { if (visible && settings.mode === 'cycle') { cycleAt++; build(); } },
+      skip() { if (visible && settings.mode === 'cycle') step(); },
     };
   },
 };

@@ -55,3 +55,9 @@ test('testUnifi: client count from the first site, and the cameras', async () =>
   const half = createUnifi({ host: () => 'h', key: keys({ protect: 'p' }), request: f.request });
   assert.deepEqual(await testUnifi(half), { network: { ok: false, text: 'Add a UniFi Network key in Settings' }, protect: { ok: true, text: '2 cameras' } });
 });
+
+test('bytes: an answer that is not an image is an error, not passed on', async () => {
+  const request: UnifiRequest = async () => ({ status: 200, body: Buffer.from('<html>login</html>'), contentType: 'text/html' });
+  const u = createUnifi({ host: () => 'h', key: () => 'k', request });
+  await assert.rejects(u.bytes('protect', '/cameras/c1/snapshot'), (e: unknown) => e instanceof UnifiError && /not a picture/.test(e.message));
+});
