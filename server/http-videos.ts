@@ -88,6 +88,7 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     playlist, playlists: store.listPlaylists(),
     videos: store.listVideos(playlist), playlistVersion: store.playlistVersion(), active: jobs.active(),
     disk: { videosBytes: dirBytes(dirs.media), sourcesBytes: dirBytes(dirs.sources) }, ytdlp: await d.ytdlpInfo(),
+    trailers: store.getTrailerFeed(playlist), tmdbConfigured: store.tmdbKey() !== null,
   });
 
   if (p === '/api/videos') {

@@ -16,6 +16,8 @@ export interface AppConfig {
   ffprobePath: string;
   /** yt-dlp (YTDLP_PATH); null: the server's own copy in DATA_DIR/bin when present, else the one on PATH */
   ytdlpPath: string | null;
+  /** TMDB API base for trailer feeds (TMDB_URL; tests and the smoke run point it at a fake) */
+  tmdbUrl: string;
 }
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -38,6 +40,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     ffmpegPath: env.FFMPEG_PATH ?? 'ffmpeg',
     ffprobePath: env.FFPROBE_PATH ?? 'ffprobe',
     ytdlpPath: env.YTDLP_PATH ?? null,
+    tmdbUrl: (env.TMDB_URL ?? 'https://api.themoviedb.org/3').replace(/\/+$/, ''),
     geocodeUrl: (env.OPEN_METEO_GEOCODE_URL ?? 'https://geocoding-api.open-meteo.com').replace(/\/+$/, ''),
   };
 }

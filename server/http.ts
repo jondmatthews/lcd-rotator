@@ -7,6 +7,9 @@ import { handleVideos } from './http-videos.ts';
 import { createVideoJobs, type VideoJobs } from './video-jobs.ts';
 import { VideoError } from './video-tools.ts';
 import { handleYoutubePlaylists } from './http-youtube-playlists.ts';
+import { handleTrailers } from './http-trailers.ts';
+import { createTmdb, type Tmdb } from './tmdb.ts';
+import { createTrailerFeeds } from './trailer-feeds.ts';
 import { downloadVideo, listPlaylist, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion, type PlaylistListing } from './ytdlp.ts';
 import type { BundleSource } from './bundle.ts';
 import type { Hub } from './hub.ts';
@@ -88,6 +91,8 @@ export interface ServerOpts {
   normalizeImage?: (b: Buffer) => Promise<Buffer>;
   /** the video job queue (tests inject one with fake tools; default: real ffmpeg and yt-dlp) */
   jobs?: VideoJobs;
+  /** TMDB for trailer feeds (default: the real API at config.tmdbUrl). */
+  tmdb?: Tmdb;
   /** install the latest yt-dlp into DATA_DIR/bin (tests inject a fake) */
   updateYtdlp?: () => Promise<string>;
   /** read a YouTube playlist's videos (tests inject a fake; default: yt-dlp) */
@@ -118,6 +123,9 @@ export function createServer(opts: ServerOpts): http.Server {
       return v;
     },
   };
+  const tmdb = opts.tmdb ?? createTmdb({ baseUrl: config.tmdbUrl, fetch: fetchImpl });
+  const feeds = createTrailerFeeds({ store, jobs, tmdb });
+  const trailerDeps = { store, tmdb, feeds };
   const playlistImportDeps = {
     store, jobs, hub,
     listYoutubePlaylist: opts.listYoutubePlaylist ?? ((listId: string) => listPlaylist(listId, { bin: ytdlpBin() })),
@@ -205,6 +213,7 @@ export function createServer(opts: ServerOpts): http.Server {
       try { name = decodeURIComponent(url.pathname.slice('/media/backgrounds/'.length)); } catch { throw new HttpError(404, 'not found'); }
       return sendBackgroundFile(res, name);
     }
+    if (await handleTrailers(req, res, url, trailerDeps)) return;
     if (await handleYoutubePlaylists(req, res, url, playlistImportDeps)) return;
     if (await handleVideos(req, res, url, videoDeps)) return;
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
@@ -337,7 +346,11 @@ export function createServer(opts: ServerOpts): http.Server {
       else res.end();
     });
   });
-  if (!opts.jobs) server.on('close', () => jobs.close());
+  if (!opts.jobs) {
+    // The real server: feeds run on their own timer (tests drive them through the routes instead).
+    feeds.start();
+    server.on('close', () => { feeds.close(); jobs.close(); });
+  }
   server.on('upgrade', (req, socket, head) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();
