@@ -132,3 +132,31 @@ test('Themes: Remove asks in a styled dialog; Cancel keeps it, Confirm deletes',
   for (let i = 0; i < 50 && calls.length === 0; i++) await tick(10);
   assert.deepEqual(calls, [['delete', 'signal']]);
 });
+
+// ---- more themes: a preview runs only while its card is on screen ----
+test('Themes: previews load only while their card is on screen (IntersectionObserver)', async () => {
+  const observers: { cb: (e: { isIntersecting: boolean }[]) => void; el: unknown; gone: boolean }[] = [];
+  class FakeIO {
+    o: (typeof observers)[number];
+    constructor(cb: (e: { isIntersecting: boolean }[]) => void) { this.o = { cb, el: null, gone: false }; observers.push(this.o); }
+    observe(el: unknown) { this.o.el = el; }
+    disconnect() { this.o.gone = true; }
+  }
+  (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIO;
+  try {
+    const { root } = await mount();
+    const frames = () => root.querySelectorAll('[data-theme-card] iframe').length;
+    assert.equal(frames(), 0, 'nothing runs until a card is seen');
+    const live = observers.filter((o) => !o.gone && o.el);
+    assert.equal(live.length, THEMES.length);
+    live[0]!.cb([{ isIntersecting: true }]);
+    live[1]!.cb([{ isIntersecting: true }]);
+    await tick();
+    assert.equal(frames(), 2);
+    live[0]!.cb([{ isIntersecting: false }]);
+    await tick();
+    assert.equal(frames(), 1, 'scrolled away: that preview stops');
+  } finally {
+    delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+  }
+});

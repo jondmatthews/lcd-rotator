@@ -11,9 +11,25 @@ import { THEMES, type Theme } from '../../shared/themes.ts';
 
 const PANEL_W = 1256;
 
-/** The real display in preview mode, scaled to the card's width. */
+/**
+ * Whether an element is on screen (within a margin). Each preview runs a whole display, so with many themes only
+ * the visible ones run. Without IntersectionObserver everything counts as visible.
+ */
+function useOnScreen(el: { current: Element | null }): boolean {
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined' || !el.current) return;
+    const io = new IntersectionObserver((entries) => setSeen(entries.some((e) => e.isIntersecting)), { rootMargin: '200px 0px' });
+    io.observe(el.current);
+    return () => io.disconnect();
+  }, []);
+  return seen;
+}
+
+/** The real display in preview mode, scaled to the card's width; it runs only while the card is on screen. */
 function Preview(p: { theme: Theme; name: string; frame: { current: HTMLIFrameElement | null } }) {
   const box = useRef<HTMLDivElement>(null);
+  const onScreen = useOnScreen(box);
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -25,8 +41,8 @@ function Preview(p: { theme: Theme; name: string; frame: { current: HTMLIFrameEl
     return () => ro.disconnect();
   }, []);
   return html`<div class="theme-preview" ref=${box}>
-    <iframe ref=${p.frame} src=${`/display/thumb.html?theme=${encodeURIComponent(p.theme)}`} title=${`${p.name} preview`}
-      tabindex="-1" scrolling="no"></iframe>
+    ${onScreen && html`<iframe ref=${p.frame} src=${`/display/thumb.html?theme=${encodeURIComponent(p.theme)}`} title=${`${p.name} preview`}
+      tabindex="-1" scrolling="no"></iframe>`}
   </div>`;
 }
 
