@@ -34,6 +34,7 @@ range?" and "a 'present' checkbox next to the 2nd year field so it's set and for
   ending …abcd").
 - The rotation deleting videos Jon added himself to the playlist: only videos the feed added are touched.
 - A failed or vanished YouTube trailer being retried every day.
+- A trailer Jon deleted by hand coming back.
 - The pool emptying during a swap: old trailers go only after their replacements are ready.
 
 ## Approaches
@@ -132,3 +133,25 @@ range?" and "a 'present' checkbox next to the 2nd year field so it's set and for
 ## Left to the builder
 
 - Exact table/column names, module boundaries, UI layout within the existing styles.
+
+## Changes after review (2026-11-27)
+
+A fresh review of the branch found these; the code follows this section where it differs from above.
+
+- **No trailer yet ≠ bad.** A movie with no usable trailer is looked at again after 3 days, so upcoming
+  films get in once their trailer is out.
+- **Failures ban a trailer, not a movie, and only when permanent** (unavailable, private, removed,
+  age-gated, blocked in the country). A restart (`interrupted by a server restart`), network trouble or
+  YouTube's bot check just removes the video; it can be picked again.
+- **Daily cap.** A run adds `max(pool − trailers in range, swaps − trailers added in the last 24 h)`, so
+  Refresh now, re-saving and error retries never add more than the daily swaps. Refresh on a day that's
+  already swapped says "Nothing new to add today".
+- **Changing the years** no longer deletes at once: out-of-range trailers don't count toward the pool, the
+  new range fills, and trim removes out-of-range ones first as the new ones become playable.
+- **Turning a feed off keeps its tags and history**, so turning it on again carries on with the same
+  trailers. Deleting the playlist forgets everything. **A moved trailer** loses its tag (an ordinary video
+  in its new playlist).
+- **Deleted by hand** (Videos page Delete): that movie is never picked again for that playlist.
+- **Saving the key** runs feeds that were waiting for one right away.
+- One movie TMDB can't look up (HTTP error) is skipped; the run carries on. The 10-minute check catches
+  and logs its own errors.
