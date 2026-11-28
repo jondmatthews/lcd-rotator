@@ -71,10 +71,10 @@ test('sensorValues message: string values only', () => {
 
 test('normalizePrefs reads the current shape and the legacy single units', async () => {
   const { normalizePrefs } = await import('./protocol.ts');
-  assert.deepEqual(normalizePrefs({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }), { sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
-  assert.deepEqual(normalizePrefs({ units: 'F', clock24h: false }), { sensorUnits: 'F', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
-  assert.deepEqual(normalizePrefs(undefined), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
-  assert.deepEqual(normalizePrefs({ sensorUnits: 'K' }), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(normalizePrefs({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true }), { sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument', location: null });
+  assert.deepEqual(normalizePrefs({ units: 'F', clock24h: false }), { sensorUnits: 'F', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: null });
+  assert.deepEqual(normalizePrefs(undefined), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument', location: null });
+  assert.deepEqual(normalizePrefs({ sensorUnits: 'K' }), { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument', location: null });
 });
 
 test('normalizePrefs: theme defaults to instrument and ignores unknown themes', async () => {
@@ -149,4 +149,14 @@ test('status carries the playing video\'s range and position; a malformed one re
 });
 test('parseCommand accepts nextVideo', () => {
   assert.deepEqual(parseCommand({ name: 'nextVideo' }), { name: 'nextVideo' });
+});
+
+// ---- one weather location for every slide (Settings) ----
+test('normalizePrefs: weather location is null unless a valid place', async () => {
+  const { normalizePrefs } = await import('./protocol.ts');
+  assert.equal(normalizePrefs(undefined).location, null);
+  const austin = { name: 'Austin, Texas', lat: 30.27, lon: -97.74 };
+  assert.deepEqual(normalizePrefs({ location: austin }).location, austin);
+  for (const bad of [{ name: 'x', lat: 91, lon: 0 }, { name: 'x', lat: 0, lon: 181 }, { lat: 1, lon: 2 }, { name: '', lat: 1, lon: 2 }, 'Austin'])
+    assert.equal(normalizePrefs({ location: bad }).location, null, JSON.stringify(bad));
 });

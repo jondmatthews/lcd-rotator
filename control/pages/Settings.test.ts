@@ -33,6 +33,7 @@ async function mount(prefs: Prefs, backgrounds: Backgrounds = normalizeBackgroun
     patchBackground: async (theme: string, p: unknown) => { calls.push(['patch', theme, p]); return { config: state.config }; },
     deleteBackground: async (theme: string) => { calls.push(['delete', theme]); return { config: state.config }; },
     getTmdb: async () => ({ configured: true, hint: 'cdef' }),
+    geocode: async () => [{ name: 'Denver', admin1: 'Colorado', country: 'United States', lat: 39.74, lon: -104.99 }],
     getIntegrations: async () => ({ unifiHost: '192.168.0.1', unifiNetworkKey: null, unifiProtectKey: null, nasaKey: null }),
   } as unknown as Api;
   roots.push(root);
@@ -63,4 +64,21 @@ test('Settings: a Movie trailers card shows the saved TMDB key by its last 4 cha
   for (let i = 0; i < 50 && !/Key saved/.test(root.textContent!); i++) await tick(10);
   assert.ok(root.querySelector('[aria-label="Movie trailers"]'));
   assert.match(root.textContent!, /Key saved \(…cdef\)/);
+});
+
+// ---- one weather location for every slide ----
+test('Settings: the weather location is set here, once, for every weather slide', async () => {
+  const { root, calls, win } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument', location: { name: 'Austin, Texas', lat: 30.27, lon: -97.74 } });
+  assert.match(root.textContent!, /Austin, Texas/);
+  const input = root.querySelector('input[aria-label="Weather location"]') as unknown as HTMLInputElement;
+  assert.ok(input, 'a search box for the place');
+  input.value = 'Denver';
+  input.dispatchEvent(new win.Event('input', { bubbles: true }) as unknown as Event);
+  for (let i = 0; i < 100 && !root.querySelector('[data-place]'); i++) await tick(10);
+  (root.querySelector('[data-place]') as unknown as HTMLButtonElement).click();
+  await tick();
+  assert.deepEqual(calls.at(-1), { location: { name: 'Denver, Colorado', lat: 39.74, lon: -104.99 } });
+  (root.querySelector('.place-current button') as unknown as HTMLButtonElement).click();
+  await tick();
+  assert.deepEqual(calls.at(-1), { location: null });
 });

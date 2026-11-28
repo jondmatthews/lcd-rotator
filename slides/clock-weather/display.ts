@@ -93,8 +93,9 @@ const DAY_W = 1112;   // width of the 24-hour scale (the slide's 1256 less 72 px
 interface Weather { tempNow: number; code?: number; label: string; glyph: string; high: number; low: number; fetchedAt: number; stale: boolean }
 interface Location { name: string; lat: number; lon: number }
 
-function locationOf(settings: Record<string, unknown>): Location | null {
-  const l = settings.location as Partial<Location> | null | undefined;
+/** The weather place: one for every weather slide, from Settings (prefs.location). */
+function locationOf(prefs: Prefs): Location | null {
+  const l = prefs.location as Partial<Location> | null | undefined;
   return l && typeof l.lat === 'number' && typeof l.lon === 'number' ? { name: String(l.name ?? ''), lat: l.lat, lon: l.lon } : null;
 }
 
@@ -184,12 +185,11 @@ const clockWeather: SlideModule = {
   name: 'Clock & weather',
   description: 'The time and date, with the weather for a place you pick.',
   version: '1.2.0',
-  settings: [{ key: 'location', label: 'Weather location', kind: 'location', default: null }],
+  settings: [],   // the weather location is in Settings
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
     const doc = root.ownerDocument;
     const win = doc.defaultView!;
     let prefs: Prefs = ctx.prefs;
-    let settings = ctx.settings;
     let timer: number | undefined;
     let weatherTimer: number | undefined;
     let last: Weather | null = null;
@@ -211,7 +211,7 @@ const clockWeather: SlideModule = {
     const labels = [...root.querySelectorAll('.cw-day-labels span')] as HTMLElement[];
     labels.forEach((el, i) => { el.style.left = `${(i * DAY_W) / 4}px`; });
 
-    const renderPlace = () => { $('.cw-place').textContent = locationOf(settings)?.name ?? ''; };
+    const renderPlace = () => { $('.cw-place').textContent = locationOf(prefs)?.name ?? ''; };
     renderPlace();
     const render = () => {
       const d = new Date(ctx.now());
@@ -231,7 +231,7 @@ const clockWeather: SlideModule = {
 
     const renderWeather = () => {
       const row = $('.cw-weather');
-      if (!locationOf(settings) || !last) { row.hidden = true; return; }
+      if (!locationOf(prefs) || !last) { row.hidden = true; return; }
       row.hidden = false;
       const ageMin = Math.round((ctx.now() - last.fetchedAt) / 60_000);
       const age = last.stale || ageMin >= 60
@@ -247,7 +247,7 @@ const clockWeather: SlideModule = {
     };
     const loadWeather = async () => {
       const mine = ++request;
-      const loc = locationOf(settings);
+      const loc = locationOf(prefs);
       if (!loc) { last = null; renderWeather(); return; }
       try {
         const r = await ctx.api(`/weather?lat=${loc.lat}&lon=${loc.lon}&units=${prefs.weatherUnits}`);
@@ -272,10 +272,10 @@ const clockWeather: SlideModule = {
         win.clearInterval(timer); timer = undefined;
         win.clearInterval(weatherTimer); weatherTimer = undefined;
       },
-      update(s, p) {
+      update(_s, p) {
         const unitsChanged = p.weatherUnits !== prefs.weatherUnits;
-        const locChanged = JSON.stringify(locationOf(s)) !== JSON.stringify(locationOf(settings));
-        settings = s; prefs = p;
+        const locChanged = JSON.stringify(locationOf(p)) !== JSON.stringify(locationOf(prefs));
+        prefs = p;
         render();
         renderPlace();
         if (unitsChanged || locChanged) { last = null; renderWeather(); if (timer !== undefined) void loadWeather(); }

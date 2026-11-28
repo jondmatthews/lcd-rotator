@@ -22,7 +22,7 @@ test('seeds defaults on first open', () => {
     { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
     { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
   ]);
-  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'instrument', location: null });
   s.close();
 });
 
@@ -71,7 +71,7 @@ test('rejects non-array and malformed slides', () => {
 test('patchPrefs merges and bumps version', () => {
   const s = openStore(tmpDb());
   const c = s.patchPrefs({ weatherUnits: 'F' });
-  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(c.prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: null });
   assert.equal(c.version, 2);
   s.close();
 });
@@ -226,14 +226,14 @@ test('a v1/v2 single units preference becomes separate sensor and weather units'
   raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ units: 'F', clock24h: true }));
   raw.close();
   const s = openStore(db);
-  assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
+  assert.deepEqual(s.getConfig().prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: true, theme: 'instrument', location: null });
   s.close();
 });
 
 test('sensor and weather units are independent; legacy {units} sets both', () => {
   const s = openStore(tmpDb());
-  assert.deepEqual(s.patchPrefs({ sensorUnits: 'C', weatherUnits: 'F' }).prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
-  assert.deepEqual(s.patchPrefs({ units: 'F' } as never).prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
+  assert.deepEqual(s.patchPrefs({ sensorUnits: 'C', weatherUnits: 'F' }).prefs, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: null });
+  assert.deepEqual(s.patchPrefs({ units: 'F' } as never).prefs, { sensorUnits: 'F', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: null });
   s.close();
 });
 
@@ -308,4 +308,34 @@ test('backgrounds: clear returns the old file; values survive a reopen', () => {
   const again = openStore(db);
   assert.deepEqual(again.getConfig().backgrounds, { ...noBackgrounds(), instrument: { file: 'instrument-cccccccccccc.jpg', brightness: 0.15, blur: 12 } });
   again.close();
+});
+
+// ---- one weather location for every slide (Settings) ----
+const AUSTIN = { name: 'Austin, Texas', lat: 30.27, lon: -97.74 };
+test('prefs: the weather location saves, clears, and rejects nonsense', () => {
+  const s = openStore(tmpDb());
+  assert.equal(s.getConfig().prefs.location, null);
+  assert.deepEqual(s.patchPrefs({ location: AUSTIN }).prefs.location, AUSTIN);
+  assert.throws(() => s.patchPrefs({ location: { name: 'x', lat: 200, lon: 0 } }), StoreError);
+  assert.deepEqual(s.getConfig().prefs.location, AUSTIN);
+  assert.equal(s.patchPrefs({ location: null }).prefs.location, null);
+  s.close();
+});
+
+test('prefs: an older database takes its weather location from the first slide that had one', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  s.setSlides([slide('a'), { ...slide('w'), type: 'weather-detail', settings: { location: null } }, { ...slide('c'), type: 'clock-weather', settings: { location: AUSTIN } }]);
+  s.close();
+  const raw = new DatabaseSync(db);
+  raw.prepare("UPDATE meta SET value = ? WHERE key = 'prefs'").run(JSON.stringify({ sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'signal' }));
+  raw.close();
+  const s2 = openStore(db);
+  assert.deepEqual(s2.getConfig().prefs.location, AUSTIN);
+  assert.equal(s2.getConfig().prefs.theme, 'signal');
+  s2.patchPrefs({ location: null });   // cleared on purpose: never re-imported
+  s2.close();
+  const s3 = openStore(db);
+  assert.equal(s3.getConfig().prefs.location, null);
+  s3.close();
 });

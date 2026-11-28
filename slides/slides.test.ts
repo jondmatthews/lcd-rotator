@@ -120,8 +120,8 @@ function mountWeather(opts: { location?: unknown; api: (path: string) => Promise
   win.document.body.appendChild(root as any);
   const calls: string[] = [];
   const ctx = {
-    settings: opts.location === undefined ? {} : { location: opts.location },
-    prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' } as Prefs,
+    settings: {},   // the weather location is a Setting (prefs), not per slide
+    prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: opts.location ?? null } as Prefs,
     now: () => opts.now ?? Date.now(),
     sensors: { value: () => null, onChange: () => () => {} },
     api: (p: string) => { calls.push(p); return opts.api(p); },
@@ -135,10 +135,24 @@ function mountWeather(opts: { location?: unknown; api: (path: string) => Promise
 const weatherJson = (over: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ tempNow: 72, code: 2, label: 'Partly cloudy', glyph: '⛅', high: 75, low: 60, fetchedAt: Date.now(), stale: false, ...over }));
 
-test('clock-weather: location is a declared setting', () => {
-  const f = registry.get('clock-weather')!.settings.find((x) => x.key === 'location');
-  assert.equal(f?.kind, 'location');
-  assert.equal(f?.default, null);
+test('the weather slides have no per-slide location (it lives in Settings)', () => {
+  for (const type of ['clock-weather', 'weather-detail']) assert.equal(registry.get(type)!.settings.some((x) => x.kind === 'location'), false, type);
+});
+
+test('clock-weather: a per-slide location left over from before is ignored', async () => {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  const calls: string[] = [];
+  const ctx = {
+    settings: { location: ANN_ARBOR }, prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: null } as Prefs,
+    now: () => Date.now(), sensors: { value: () => null, onChange: () => () => {} },
+    api: (p: string) => { calls.push(p); return Promise.resolve(weatherJson()); }, done() {}, log: { debug() {}, info() {}, warn() {}, error() {} }, sensor: () => null,
+  } as unknown as SlideContext;
+  const slide = registry.get('clock-weather')!.mount(root, ctx);
+  slide.show();
+  await tick();
+  assert.equal(calls.length, 0);
+  slide.destroy(); win.close();
 });
 
 test('clock-weather: no location hides the weather row and makes no request', async () => {
@@ -251,7 +265,7 @@ test('clock-weather: a late response for the previous location is ignored', asyn
   const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: () => new Promise<Response>((res) => pending.push(res)) });
   slide.show();
   await tick();
-  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument' });
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'instrument', location: { name: 'Detroit', lat: 42.33, lon: -83.05 } });
   await tick();
   pending[1]!(weatherJson({ tempNow: 40, label: 'Detroit weather' }));
   await tick(); await tick();
@@ -450,7 +464,7 @@ test('clock-weather: changing the location updates the header place', async () =
   const { win, slide, row } = mountWeather({ location: ANN_ARBOR, api: async () => weatherJson() });
   slide.show();
   await tick();
-  slide.update({ location: { name: 'Detroit', lat: 42.33, lon: -83.05 } }, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'signal' });
+  slide.update({}, { sensorUnits: 'C', weatherUnits: 'F', clock24h: false, theme: 'signal', location: { name: 'Detroit', lat: 42.33, lon: -83.05 } });
   assert.equal(row().parentElement!.parentElement!.querySelector('.cw-place')!.textContent, 'Detroit');
   slide.destroy(); win.close();
 });

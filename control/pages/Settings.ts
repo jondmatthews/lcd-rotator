@@ -7,7 +7,10 @@ import { formatClock } from '../format.ts';
 import { Notice, explain } from '../ui.ts';
 import { TmdbKeyCard } from '../Trailers.ts';
 import { IntegrationsCard } from '../Integrations.ts';
-import type { Prefs } from '../../shared/protocol.ts';
+import { LocationField } from '../SettingsForm.ts';
+import type { Location, Prefs } from '../../shared/protocol.ts';
+
+const WEATHER_PLACE = { key: 'location', label: 'Weather location', kind: 'location', default: null } as const;
 
 function useMinute(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -45,9 +48,13 @@ export function Settings(props: { apiImpl?: Api; pollMs?: number }) {
             ${seg(prefs?.sensorUnits === 'C', '°C', () => set({ sensorUnits: 'C' }))}${seg(prefs?.sensorUnits === 'F', '°F', () => set({ sensorUnits: 'F' }))}</span>
         </div>
         <div class="setting">
-          <div><div class="setting-label">Weather</div><div class="setting-sub">Temperature on the clock slide</div></div>
+          <div><div class="setting-label">Weather</div><div class="setting-sub">Units for the clock and weather slides</div></div>
           <span class="seg" role="group" aria-label="Weather temperature units">
             ${seg(prefs?.weatherUnits === 'C', '°C', () => set({ weatherUnits: 'C' }))}${seg(prefs?.weatherUnits === 'F', '°F', () => set({ weatherUnits: 'F' }))}</span>
+        </div>
+        <div class="setting setting-place">
+          <${LocationField} field=${WEATHER_PLACE} value=${prefs?.location ?? null} geocode=${api.geocode}
+            set=${(v: unknown) => set({ location: v as Location | null })} />
         </div>
         <div class="setting">
           <div><div class="setting-label">Clock</div><div class="setting-sub num">${prefs ? formatClock(now, prefs.clock24h) : '—'}</div></div>
