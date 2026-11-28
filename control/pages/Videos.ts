@@ -234,10 +234,10 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
       ${mine.length
         ? html`<button type="button" class="btn sm" onClick=${() => playOn(mine[0]!.id)}>Turn ${slideLabel(mine[0]!.id, slides)} on</button>`
         : others.length === 1
-          ? html`<button type="button" class="btn sm" title=${`Instead of ${nameOf(others[0]!.playlist)}`} onClick=${() => playOn(others[0]!.id)}>
-              Play on ${slideLabel(others[0]!.id, slides)}</button>`
+          ? html`<button type="button" class="btn sm" title=${`It plays ${nameOf(others[0]!.playlist)} now`} onClick=${() => playOn(others[0]!.id)}>
+              Switch ${slideLabel(others[0]!.id, slides)} to ${current?.name ?? 'this playlist'}</button>`
           : others.length > 1
-            ? html`<${Menu} triggerClass="btn sm" label="Play on…" items=${() => others.map((x) => html`
+            ? html`<${Menu} triggerClass="btn sm" label="Switch a Video slide to it…" items=${() => others.map((x) => html`
                 <button type="button" class="menu-item" role="menuitem" onClick=${() => playOn(x.id)}>${slideLabel(x.id, slides)}
                   <span class="menu-sub">Now plays ${nameOf(x.playlist)}${x.enabled ? '' : ' (off)'}</span></button>`)} />`
             : null}

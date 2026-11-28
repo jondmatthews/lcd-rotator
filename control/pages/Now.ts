@@ -108,7 +108,7 @@ export function Now(p: { apiImpl?: Api; now?: () => number } = {}) {
       ${cur && html`<div class="hero-meta">
         ${cur.paused ? html`<span class="pill warn">Paused</span>` : html`<span>Rotating</span>`}
         ${pos >= 0 && html`<span class="sep">·</span><span class="num">${pos + 1} of ${enabled.length}</span>`}
-        ${inst && !cur.paused && html`<span class="sep">·</span><span class="num">${formatDuration(inst.durationSec)} on screen</span>`}
+        ${inst && !cur.paused && inst.type !== 'video' && html`<span class="sep">·</span><span class="num">${formatDuration(inst.durationSec)} on screen</span>`}
         ${cur.fpsLimit ? html`<span class="sep">·</span><span class="num">${cur.fpsLimit} fps</span>` : ''}
       </div>`}
       ${upNext && !cur?.paused && html`<div class="hero-meta">Up next <strong style="color:var(--text)">${typeName(upNext.type)}</strong></div>`}

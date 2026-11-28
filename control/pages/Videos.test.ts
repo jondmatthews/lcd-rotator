@@ -455,11 +455,11 @@ test('a playlist a Video slide plays says so, with its settings', async () => {
   assert.match(root.querySelector('[data-testid="on-lcd"]')!.textContent!, /On the LCD · Video slide · 2 per visit · up to 1 min each/);
 });
 
-test('a playlist no slide plays: "Play on Video slide" points the one Video slide at it', async () => {
+test('a playlist no slide plays: "Switch Video slide to …" points the one Video slide at it', async () => {
   const { root, btn, calls, pick } = await mount({ playlists: TWO, videoSlides: [{ id: 'video-1', enabled: true, playlist: 'main', itemsPerVisit: 1, durationSec: 60 }] });
   await pick('p1aaaaaaa');
   await until(() => /Not on the LCD: no Video slide/.test(root.querySelector('[data-testid="on-lcd"]')?.textContent ?? ''));
-  btn(root, /^Play on Video slide/).click();
+  btn(root, /^\s*Switch Video slide to Game day/).click();
   await until(() => calls.some((c) => c[0] === 'playOn'));
   assert.deepEqual(calls.find((c) => c[0] === 'playOn'), ['playOn', 'p1aaaaaaa', 'video-1']);
 });

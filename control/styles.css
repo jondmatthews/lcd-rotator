@@ -525,7 +525,9 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .pl-lcd .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .pl-lcd.off { color: var(--warn); background: rgba(255, 180, 60, 0.07); }
 .pl-lcd.off .dot { background: var(--warn); }
-.pl-lcd .spacer, .pending-head .spacer { flex: 1; }
+.pending-head .spacer { flex: 1; }
+.pl-lcd .spacer { display: none; }
+.pl-lcd > span:not(.dot) { flex: 1 1 240px; }
 .drop-hint { font-size: var(--t-xs); margin-top: calc(-1 * var(--s2)); }
 .pl-header .trailer-feed { padding: 0; }
 .pl-header .trailer-feed.on, .pl-header .trailer-feed.editing { margin: 0; }
@@ -559,3 +561,5 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .np-title { font-weight: 650; font-size: var(--t-md); text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
 .np-progress { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-sm); color: var(--text-2); }
 .np-progress .bar { flex: 1; }
+/* Menus open past the card edge (the rotation list, the video rows). */
+.slides-page .card.flush, .playlist-main .card.flush { overflow: visible; }
