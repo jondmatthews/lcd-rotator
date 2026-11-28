@@ -207,7 +207,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
             <button type="button" class="btn sm ghost" onClick=${() => setNaming({ mode: 'rename', value: current?.name ?? '' })}>Rename</button>
             ${playlist !== 'main' && html`<button type="button" class="btn sm ghost danger" onClick=${() => setPendingPlaylistDelete(true)}>Delete playlist</button>`}`}
       </div>
-      ${data && html`<${TrailerFeedPanel} key=${playlist} api=${api} playlistId=${playlist} feed=${data.trailers ?? null}
+      ${data && html`<${TrailerFeedPanel} key=${data.playlist} api=${api} playlistId=${data.playlist} feed=${data.trailers ?? null}
         tmdbConfigured=${data.tmdbConfigured ?? false} now=${Date.now()} onChanged=${() => list.reload()} />`}
       ${data && !videos.length && data.trailers && html`<${Empty} title="Trailers on the way">They appear here as they download and convert.<//>`}
       ${data && !videos.length && !data.trailers && html`<${Empty} title="No videos yet">Upload a clip or paste a YouTube link. Then add a Video slide on the Slides page.<//>`}

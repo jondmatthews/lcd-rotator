@@ -167,10 +167,13 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
       sendJson(res, 200, { video: store.getVideo(id) ?? video });
       return true;
     }
-    case 'DELETE ':
+    case 'DELETE ': {
+      const trailer = store.videoMovie(id);   // a feed trailer deleted by hand: that movie never comes back
+      if (trailer) store.banMovie(trailer.playlistId, trailer.movieId);
       jobs.remove(id);
       sendJson(res, 200, { ok: true });
       return true;
+    }
     case 'POST /cancel':
       jobs.cancel(id);
       sendJson(res, 200, { video: store.getVideo(id) });

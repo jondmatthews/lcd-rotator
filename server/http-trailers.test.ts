@@ -107,3 +107,13 @@ test('writes from another site are refused', async () => {
   assert.equal(r.status, 403);
   assert.equal(s.store.tmdbKey(), null);
 });
+
+test('a trailer deleted by hand is never picked again for that playlist', async () => {
+  const s = await setup();
+  const pl = s.store.createPlaylist('80s');
+  const v = s.store.addVideo({ title: 'Aliens (1986)', source: 'youtube', sourceUrl: 'https://www.youtube.com/watch?v=oSeQQlaCZgU', playlistId: pl.id });
+  s.store.noteMovieAdded(pl.id, { id: 679, title: 'Aliens', releaseDate: '1986-07-18' }, 1);
+  s.store.tagTrailer(v.id, 679);
+  assert.equal((await s.call('DELETE', `/api/videos/${v.id}`)).status, 200);
+  assert.equal(s.store.movieHistory(pl.id, Date.now()).get(679)!.bad, true);
+});

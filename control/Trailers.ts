@@ -68,9 +68,13 @@ export function TrailerFeedPanel(p: { api: Api; playlistId: string; feed: Traile
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The server's latest answer (after Save, Refresh or Turn off) until the page's next reload brings it in.
+  const [local, setLocal] = useState<{ feed: TrailerFeed | null } | null>(null);
+  useEffect(() => { setLocal(null); }, [p.feed]);
+  const feed = local ? local.feed : p.feed;
 
   const open = () => {
-    const f = p.feed;
+    const f = feed;
     setForm({
       from: String(f?.fromYear ?? thisYear), to: String(f?.toYear ?? thisYear), present: f ? f.toYear === null : true,
       pool: String(f?.poolSize ?? FEED_DEFAULTS.poolSize), swaps: String(f?.swapsPerDay ?? FEED_DEFAULTS.swapsPerDay),
@@ -83,7 +87,7 @@ export function TrailerFeedPanel(p: { api: Api; playlistId: string; feed: Traile
       fromYear: Number(form.from), toYear: form.present ? null : Number(form.to), poolSize: Number(form.pool), swapsPerDay: Number(form.swaps),
     };
     setBusy(true);
-    try { await p.api.putTrailers(p.playlistId, s); setEditing(false); setError(null); setResult(null); p.onChanged(); }
+    try { const r = await p.api.putTrailers(p.playlistId, s); setLocal({ feed: r.trailers }); setEditing(false); setError(null); setResult(null); p.onChanged(); }
     catch (e) { setError(errText(e)); } finally { setBusy(false); }
   };
   const refresh = async () => {
@@ -91,12 +95,13 @@ export function TrailerFeedPanel(p: { api: Api; playlistId: string; feed: Traile
     setResult(null);
     try {
       const r = await p.api.refreshTrailers(p.playlistId);
-      setResult(r.error ?? (r.added ? `Added ${r.added} trailer${r.added === 1 ? '' : 's'} to the queue` : 'Nothing new to add'));
+      setLocal({ feed: r.trailers });   // an error shows once, as the feed's last error
+      setResult(r.error ? null : r.added ? `Added ${r.added} trailer${r.added === 1 ? '' : 's'} to the queue` : 'Nothing new to add today');
       p.onChanged();
     } catch (e) { setResult(errText(e)); } finally { setBusy(false); }
   };
   const off = async () => {
-    try { await p.api.deleteTrailers(p.playlistId); setResult(null); p.onChanged(); } catch (e) { setError(errText(e)); }
+    try { await p.api.deleteTrailers(p.playlistId); setLocal({ feed: null }); setResult(null); p.onChanged(); } catch (e) { setError(errText(e)); }
   };
   const field = (k: keyof typeof form) => (e: Event) => { const v = (e.target as HTMLInputElement).value; setForm((f) => ({ ...f, [k]: v })); };
   const num = (k: 'from' | 'to' | 'pool' | 'swaps', name: string, label: string, o: { min: number; max: number; disabled?: boolean }) =>
@@ -124,12 +129,12 @@ export function TrailerFeedPanel(p: { api: Api; playlistId: string; feed: Traile
         <button type="button" class="btn primary" onClick=${save} disabled=${busy}>Save</button></div>
     </div>`;
   }
-  if (!p.feed) {
+  if (!feed) {
     return html`<div class="trailer-feed"><button type="button" class="btn sm ghost" onClick=${open}>Fill with movie trailers…</button></div>`;
   }
   return html`<div class="trailer-feed on">
-    <div class="trailer-summary">${feedSummary(p.feed, p.now)}</div>
-    ${p.feed.lastError && html`<div class="field-error" role="alert">${p.feed.lastError}${!p.tmdbConfigured ? html` — <a href="#/settings">Settings</a>` : null}</div>`}
+    <div class="trailer-summary">${feedSummary(feed, p.now)}</div>
+    ${feed.lastError && html`<div class="field-error" role="alert">${feed.lastError}${!p.tmdbConfigured ? html` — <a href="#/settings">Settings</a>` : null}</div>`}
     ${result && html`<div class="field-hint">${result}</div>`}
     ${error && html`<div class="field-error" role="alert">${error}</div>`}
     <div class="trailer-actions">

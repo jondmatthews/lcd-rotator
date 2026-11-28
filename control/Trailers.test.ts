@@ -153,3 +153,25 @@ test('feed panel without a key points to Settings', async () => {
   assert.ok(link);
   assert.match(d.root.textContent!, /TMDB key/);
 });
+
+test('feed panel: right after Save it shows the saved feed, before the page reloads', async () => {
+  const d = dom();
+  const { api } = fakeApi();
+  render(html`<${TrailerFeedPanel} api=${api} playlistId="p1" feed=${null} tmdbConfigured=${true} now=${NOW} onChanged=${() => {}} />`, d.root as any);
+  d.btn(/Fill with movie trailers/).click();
+  await tick();
+  d.btn(/^Save/).click();
+  await until(() => /Trailers from TMDB · 2027–present/.test(d.root.textContent!));
+  assert.equal(!!d.btn(/Fill with movie trailers/), false);
+});
+
+test('feed panel: a refresh error shows once, as an error', async () => {
+  const d = dom();
+  const { api } = fakeApi({ refreshTrailers: async () => ({ added: 0, error: 'TMDB refused the key', trailers: feed({ lastError: 'TMDB refused the key' }) }) } as Partial<Api>);
+  render(html`<${TrailerFeedPanel} api=${api} playlistId="p1" feed=${feed({ lastError: 'TMDB refused the key' })} tmdbConfigured=${true} now=${NOW} onChanged=${() => {}} />`, d.root as any);
+  d.btn(/Refresh now/).click();
+  await until(() => !/Asking TMDB/.test(d.root.textContent!));
+  await tick();
+  assert.equal(d.root.textContent!.split('TMDB refused the key').length - 1, 1);
+  assert.equal(d.root.querySelectorAll('[role="alert"]').length, 1);
+});

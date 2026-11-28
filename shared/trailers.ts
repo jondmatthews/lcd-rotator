@@ -94,31 +94,51 @@ export function pickOrder(cands: Candidate[], o: { fresh: boolean; inPlaylist: S
   return [...unseen, ...seen];
 }
 
-/** How many movies a run adds: enough to fill the pool, and never fewer than the daily swaps. */
-export const picksWanted = (f: { poolSize: number; swapsPerDay: number }, active: number): number => Math.max(f.poolSize - active, f.swapsPerDay);
+/**
+ * How many movies a run adds: enough to fill the pool (counting only trailers still in range), and the
+ * daily swaps less what the feed already added in the last 24 h, so Refresh now, re-saving or retries
+ * never add more than the daily number.
+ */
+export const picksWanted = (f: { poolSize: number; swapsPerDay: number }, activeInRange: number, addedLastDay: number): number =>
+  Math.max(0, f.poolSize - activeInRange, f.swapsPerDay - addedLastDay);
 
 export interface TmdbVideo { key: string; site: string; type: string; official: boolean; published_at: string }
 
-/** The movie's trailer: a YouTube Trailer (a Teaser only if there's none), official first, newest first. */
-export function chooseTrailer(videos: TmdbVideo[]): TmdbVideo | null {
-  const yt = videos.filter((v) => v.site === 'YouTube' && YT_VIDEO_ID_RE.test(v.key));
+/** The movie's trailer: a YouTube Trailer (a Teaser only if there's none), official first, newest first. Keys that failed for good are skipped. */
+export function chooseTrailer(videos: TmdbVideo[], badKeys: ReadonlySet<string> = new Set()): TmdbVideo | null {
+  const yt = videos.filter((v) => v.site === 'YouTube' && YT_VIDEO_ID_RE.test(v.key) && !badKeys.has(v.key));
   const of = (type: string) => yt.filter((v) => v.type === type)
     .sort((a, b) => Number(b.official) - Number(a.official) || Date.parse(b.published_at) - Date.parse(a.published_at));
   return of('Trailer')[0] ?? of('Teaser')[0] ?? null;
 }
 
-/** A video the feed added. playable: it has a converted file; failed: its download or conversion failed. */
-export interface FeedVideo { id: string; movieId: number; createdAt: number; playable: boolean; failed: boolean }
+/**
+ * A video the feed added. playable: it has a converted file; failed: its download or conversion failed (error
+ * says why); inRange: its movie is within the feed's years; trailerKey: the YouTube video it came from.
+ */
+export interface FeedVideo {
+  id: string; movieId: number; createdAt: number; playable: boolean; failed: boolean; inRange: boolean;
+  trailerKey: string | null; error: string | null;
+}
+
+/** A download that will fail the same way every time (so that trailer is never tried again). Restarts, network
+ *  trouble and YouTube's bot check are not: those trailers can come back. */
+export function isPermanentFailure(error: string | null): boolean {
+  return error !== null && /video unavailable|private video|has been removed|account .*terminated|confirm your age|age[- ]restricted|not made this video available|not available in your country|copyright/i.test(error);
+}
 
 /**
- * What to delete: failed videos (their movie is marked bad), an older video of a movie once a newer one
- * plays, and the oldest playable ones beyond the pool size. Videos still downloading/converting stay, so
- * the pool never empties during a swap.
+ * What to delete: failed videos (a permanent failure marks that trailer bad), an older video of a movie once a
+ * newer one plays, and playable ones beyond the pool size: out-of-range ones first, then the oldest. Videos
+ * still downloading/converting stay, so the pool never empties during a swap or a change of years.
  */
-export function trimPlan(videos: FeedVideo[], poolSize: number): { remove: string[]; bad: number[] } {
+export function trimPlan(videos: FeedVideo[], poolSize: number): { remove: string[]; badKeys: { movieId: number; key: string }[] } {
   const remove: string[] = [];
-  const bad: number[] = [];
-  for (const v of videos) if (v.failed) { remove.push(v.id); bad.push(v.movieId); }
+  const badKeys: { movieId: number; key: string }[] = [];
+  for (const v of videos) if (v.failed) {
+    remove.push(v.id);
+    if (v.trailerKey && isPermanentFailure(v.error)) badKeys.push({ movieId: v.movieId, key: v.trailerKey });
+  }
   let live = videos.filter((v) => !v.failed);
   const newestPlayable = new Map<number, number>();
   for (const v of live) if (v.playable) newestPlayable.set(v.movieId, Math.max(newestPlayable.get(v.movieId) ?? -Infinity, v.createdAt));
@@ -127,7 +147,7 @@ export function trimPlan(videos: FeedVideo[], poolSize: number): { remove: strin
     if (n !== undefined && v.createdAt < n) remove.push(v.id);
   }
   live = live.filter((v) => !remove.includes(v.id));
-  const playable = live.filter((v) => v.playable).sort((a, b) => a.createdAt - b.createdAt);
+  const playable = live.filter((v) => v.playable).sort((a, b) => Number(a.inRange) - Number(b.inRange) || a.createdAt - b.createdAt);
   for (const v of playable.slice(0, Math.max(0, playable.length - poolSize))) remove.push(v.id);
-  return { remove, bad };
+  return { remove, badKeys };
 }

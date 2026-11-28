@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  chooseTrailer, discoverRanges, FEED_DEFAULTS, isFresh, pickOrder, picksWanted, trimPlan, validateFeed, yearInFeed,
+  chooseTrailer, discoverRanges, FEED_DEFAULTS, isFresh, isPermanentFailure, pickOrder, picksWanted, trimPlan, validateFeed, yearInFeed,
   type Candidate, type FeedVideo, type TmdbVideo,
 } from './trailers.ts';
 
@@ -82,12 +82,14 @@ test('past picks: never-added in random order, then least recently added', () =>
   assert.deepEqual(new Set(order.slice(0, 2).map((x) => x.id)), new Set([1, 2]));
 });
 
-test('picksWanted: fill to the pool, and always at least the daily swaps', () => {
-  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 0), 20);
-  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 18), 5);
-  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 20), 5);
-  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 0 }, 20), 0);
-  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 0 }, 12), 8);
+test('picksWanted: fill to the pool; swaps only up to the daily number, counting what was added in the last day', () => {
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 0, 0), 20);
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 20, 0), 5);
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 20, 3), 2);
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 20, 5), 0, 'already swapped today: Refresh now adds nothing');
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 20, 20), 0, 'the first fill counts as today');
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 5 }, 18, 5), 2, 'below the pool it still fills');
+  assert.equal(picksWanted({ poolSize: 20, swapsPerDay: 0 }, 12, 0), 8);
 });
 
 const vid = (key: string, over: Partial<TmdbVideo> = {}): TmdbVideo => ({ key: key.padEnd(11, '_'), site: 'YouTube', type: 'Trailer', official: true, published_at: '2026-06-01T00:00:00.000Z', ...over });
@@ -100,22 +102,37 @@ test('chooseTrailer: newest official YouTube trailer; teasers only when there is
   assert.equal(chooseTrailer([vid('v', { site: 'Vimeo' }), vid('x', { type: 'Clip' })]), null);
   assert.equal(chooseTrailer([vid('bad key!')]), null);
   assert.equal(chooseTrailer([]), null);
+  assert.equal(chooseTrailer([vid('a'), vid('b', { published_at: '2026-01-01T00:00:00Z' })], new Set(['a'.padEnd(11, '_')]))?.key[0], 'b', 'a key that failed for good is skipped');
 });
 
-const fv = (id: string, movieId: number, createdAt: number, over: Partial<FeedVideo> = {}): FeedVideo => ({ id, movieId, createdAt, playable: true, failed: false, ...over });
+test('isPermanentFailure: unavailable, private, removed, age-gated; not a restart, a network error or a bot check', () => {
+  for (const e of ['ERROR: [youtube] abc: Video unavailable', 'ERROR: [youtube] abc: Private video. Sign in', 'This video has been removed by the uploader',
+    'Sign in to confirm your age. This video may be inappropriate', 'The uploader has not made this video available in your country']) assert.equal(isPermanentFailure(e), true, e);
+  for (const e of ['interrupted by a server restart', 'cancelled', "Sign in to confirm you're not a bot", 'Unable to download webpage: timed out', null]) assert.equal(isPermanentFailure(e), false, String(e));
+});
 
-test('trimPlan: failed ones go and their movie is marked bad', () => {
-  assert.deepEqual(trimPlan([fv('a', 1, 1), fv('b', 2, 2, { failed: true, playable: false })], 20), { remove: ['b'], bad: [2] });
+const fv = (id: string, movieId: number, createdAt: number, over: Partial<FeedVideo> = {}): FeedVideo => ({ id, movieId, createdAt, playable: true, failed: false, inRange: true, trailerKey: `key${movieId}`.padEnd(11, '_'), error: null, ...over });
+
+test('trimPlan: failed ones go; only a permanent failure marks that trailer bad', () => {
+  assert.deepEqual(trimPlan([fv('a', 1, 1), fv('b', 2, 2, { failed: true, playable: false, error: 'Video unavailable' })], 20), { remove: ['b'], badKeys: [{ movieId: 2, key: 'key2_______' }] });
+  assert.deepEqual(trimPlan([fv('b', 2, 2, { failed: true, playable: false, error: 'interrupted by a server restart' })], 20), { remove: ['b'], badKeys: [] });
 });
 
 test('trimPlan: an older video of the same movie goes once the newer one plays, not before', () => {
-  assert.deepEqual(trimPlan([fv('old', 1, 1), fv('new', 1, 2, { playable: false })], 20), { remove: [], bad: [] });
-  assert.deepEqual(trimPlan([fv('old', 1, 1), fv('new', 1, 2)], 20), { remove: ['old'], bad: [] });
+  assert.deepEqual(trimPlan([fv('old', 1, 1), fv('new', 1, 2, { playable: false })], 20), { remove: [], badKeys: [] });
+  assert.deepEqual(trimPlan([fv('old', 1, 1), fv('new', 1, 2)], 20), { remove: ['old'], badKeys: [] });
 });
 
 test('trimPlan: over the pool, the oldest playable ones go; ones still converting do not count', () => {
   const vids = [fv('a', 1, 1), fv('b', 2, 2), fv('c', 3, 3), fv('d', 4, 4, { playable: false }), fv('e', 5, 5)];
-  assert.deepEqual(trimPlan(vids, 3), { remove: ['a'], bad: [] });
-  assert.deepEqual(trimPlan(vids, 2), { remove: ['a', 'b'], bad: [] });
-  assert.deepEqual(trimPlan(vids, 4), { remove: [], bad: [] });
+  assert.deepEqual(trimPlan(vids, 3), { remove: ['a'], badKeys: [] });
+  assert.deepEqual(trimPlan(vids, 2), { remove: ['a', 'b'], badKeys: [] });
+  assert.deepEqual(trimPlan(vids, 4), { remove: [], badKeys: [] });
+});
+
+test('trimPlan: after the years change, out-of-range trailers go first, and only once replacements play', () => {
+  const old = [fv('o1', 1, 1, { inRange: false }), fv('o2', 2, 2, { inRange: false })];
+  assert.deepEqual(trimPlan([...old, fv('n1', 3, 3, { playable: false }), fv('n2', 4, 4, { playable: false })], 2), { remove: [], badKeys: [] }, 'nothing plays yet: the old ones stay');
+  assert.deepEqual(trimPlan([...old, fv('n1', 3, 3), fv('n2', 4, 4, { playable: false })], 2), { remove: ['o1'], badKeys: [] });
+  assert.deepEqual(trimPlan([fv('n0', 9, 0), ...old, fv('n1', 3, 3), fv('n2', 4, 4)], 3), { remove: ['o1', 'o2'], badKeys: [] }, 'out of range before older in-range ones');
 });

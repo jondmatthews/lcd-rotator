@@ -170,8 +170,12 @@ export function openStore(dbPath: string): Store {
     ...trailers,
     deletePlaylist(id) {
       const ids = videos.deletePlaylist(id);
-      trailers.deleteTrailerFeed(id);
+      trailers.forgetTrailerPlaylist(id);
       return ids;
+    },
+    moveVideo(videoId, playlistId) {
+      videos.moveVideo(videoId, playlistId);
+      trailers.untagTrailer(videoId);   // a moved trailer is an ordinary video in its new playlist
     },
     getConfig,
     setSlides(slides, expectedVersion) {
