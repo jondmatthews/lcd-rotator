@@ -111,3 +111,11 @@ test('the partly-cloudy icon occludes with the panel colour when a theme has one
   const src = fs.readFileSync(new URL('../slides/clock-weather/display.ts', import.meta.url), 'utf8');
   assert.match(src, /\.cw-occlude \{ fill: var\(--occlude, var\(--bg\)\); \}/);
 });
+
+test('themeTone: daylight and watch are light; everything else (and unknown) dark', async () => {
+  const { themeTone } = await import('../shared/themes.ts');
+  assert.equal(themeTone('daylight'), 'light');
+  assert.equal(themeTone('watch'), 'light');
+  assert.equal(themeTone('signal'), 'dark');
+  assert.equal(themeTone('neon'), 'dark');
+});
