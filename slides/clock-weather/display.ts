@@ -4,13 +4,15 @@ import type { Prefs } from '../../shared/protocol.ts';
 // "Instrument" layout: the time is the hero on the left, today's weather sits in a column on the right
 // behind a divider, and a 24-hour scale along the bottom marks how far through the day we are.
 // With no location the weather column is hidden and the time centres itself.
-// The Signal theme reuses the same markup: a header, brackets, an "Outside" label and a low-to-high bar appear.
+// The panels layout (Signal and others) reuses the same markup: a header, brackets, an "Outside" label and a
+// low-to-high bar appear. Themes restyle it through CSS variables (display/main.css); the fallbacks are Signal's.
 const CSS = `
 .cw { position: absolute; inset: 0; }
 .cw-body { position: absolute; left: 72px; right: 72px; top: 24px; bottom: 136px; display: flex; align-items: center; }
 .cw-main { flex: 1 1 auto; min-width: 0; }
 .cw:has(.cw-weather[hidden]) .cw-main { text-align: center; }
 .cw-clock { white-space: nowrap; line-height: 0.9; }
+.cw-time, .cw-temp { font-family: var(--num-font, inherit); font-style: var(--num-style, normal); }
 .cw-time { font-size: 264px; font-weight: var(--num-weight); text-shadow: var(--glow); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .cw-ampm { font-size: 64px; font-weight: 400; margin-left: 20px; letter-spacing: 0.04em; color: var(--muted); }
 .cw-ampm:empty { display: none; }
@@ -21,7 +23,7 @@ const CSS = `
               display: flex; flex-direction: column; }
 .cw-weather[hidden] { display: none; }
 .cw-icon { width: 88px; height: 88px; color: var(--warm); margin: 0 0 6px -4px; }
-.cw-icon .cw-occlude { fill: var(--bg); }
+.cw-icon .cw-occlude { fill: var(--occlude, var(--bg)); }   /* the panel colour where a theme has panels */
 .cw-temp { font-size: 136px; font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cw-temp[data-long] { font-size: 108px; }   /* "104°", "−12°" */
 .cw-cond { font-size: 42px; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -38,47 +40,51 @@ const CSS = `
 .cw-day-labels span { position: absolute; top: 0; transform: translateX(-50%); }
 .cw-day-labels span:first-child { transform: none; }
 .cw-day-labels span:last-child { transform: translateX(-100%); }
-.cw-head, .cw-bracket, .cw-wlabel, .cw-range { display: none; }   /* Signal only */
+.cw-head, .cw-bracket, .cw-wlabel, .cw-range { display: none; }   /* panels only */
 .cw-wnow { display: contents; }
 
-/* ---- Signal: header line, bracket-framed time, a bordered "outside" panel, the day as a plain bar ---- */
-[data-theme="signal"] .cw-head { display: flex; justify-content: space-between; gap: 40px; position: absolute; left: 56px; right: 56px; top: 44px;
+/* ---- Panels: header line, bracket-framed time, a bordered "outside" panel, the day as a plain bar ---- */
+[data-layout="panels"] .cw-head { font-family: var(--label-font, inherit); display: flex; justify-content: space-between; gap: 40px; position: absolute; left: 56px; right: 56px; top: 44px;
                                  font-size: 28px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; white-space: nowrap; }
-[data-theme="signal"] .cw-head-label { color: var(--load); }
-[data-theme="signal"] .cw-place { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-[data-theme="signal"] .cw-body { left: 56px; right: 56px; top: 116px; bottom: 140px; align-items: stretch; gap: 40px; }
-[data-theme="signal"] .cw-main { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-[data-theme="signal"] .cw-bracket { display: block; position: absolute; width: 40px; height: 40px; border: 0 solid var(--load); }
-[data-theme="signal"] .cw-bracket.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
-[data-theme="signal"] .cw-bracket.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
-[data-theme="signal"] .cw-bracket.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
-[data-theme="signal"] .cw-bracket.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
-[data-theme="signal"] .cw-time { font-size: 260px; letter-spacing: 0; }
-[data-theme="signal"] .cw-clock:has(.cw-ampm:not(:empty)) .cw-time { font-size: 210px; }
-[data-theme="signal"] .cw-ampm { font-size: 56px; font-weight: 500; }
-[data-theme="signal"] .cw-date { font-size: 40px; letter-spacing: 0.08em; text-transform: uppercase; padding-left: 0; margin-top: 18px; }
-[data-theme="signal"] .cw-weather { position: relative; width: 384px; box-sizing: border-box; margin-left: 0; padding: 36px 36px;
-                                    border: 2px solid var(--rule); gap: 14px; justify-content: center; }
-[data-theme="signal"] .cw-weather::before { content: ""; position: absolute; left: -2px; top: -2px; width: 120px; height: 4px; background: var(--warm); }
-[data-theme="signal"] .cw-wlabel { display: block; font-size: 28px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--warm); }
-[data-theme="signal"] .cw-wnow { display: flex; align-items: center; gap: 18px; }
-[data-theme="signal"] .cw-icon { width: 72px; height: 72px; margin: 0; flex: none; }
-[data-theme="signal"] .cw-temp { font-size: 124px; letter-spacing: 0; }
-[data-theme="signal"] .cw-temp[data-long] { font-size: 100px; }
-[data-theme="signal"] .cw-cond { font-size: 32px; font-weight: 500; letter-spacing: 0.04em; line-height: 1.1; text-transform: uppercase; margin-top: 0;
+[data-layout="panels"] .cw-head-label { color: var(--load); }
+[data-layout="panels"] .cw-place { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+[data-layout="panels"] .cw-body { left: 56px; right: 56px; top: 116px; bottom: 140px; align-items: stretch; gap: 40px; }
+[data-layout="panels"] .cw-main { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+                                 background: var(--panel-bg, none); border: var(--panel-border, 0); border-top: var(--panel-head, var(--panel-border, 0));
+                                 border-radius: var(--panel-radius, 0); backdrop-filter: var(--panel-blur, none); }
+[data-layout="panels"] .cw-bracket { display: var(--bracket, block); position: absolute; width: 40px; height: 40px; border: 0 solid var(--load); }
+[data-layout="panels"] .cw-bracket.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
+[data-layout="panels"] .cw-bracket.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
+[data-layout="panels"] .cw-bracket.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
+[data-layout="panels"] .cw-bracket.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
+[data-layout="panels"] .cw-time { font-size: 260px; letter-spacing: 0; }
+[data-layout="panels"] .cw-clock:has(.cw-ampm:not(:empty)) .cw-time { font-size: 210px; }
+[data-layout="panels"] .cw-ampm { font-size: 56px; font-weight: 500; }
+[data-layout="panels"] .cw-date { font-size: 40px; letter-spacing: 0.08em; text-transform: uppercase; padding-left: 0; margin-top: 18px; }
+[data-layout="panels"] .cw-weather { position: relative; width: 384px; box-sizing: border-box; margin-left: 0; padding: 36px 36px;
+                                    border: var(--panel-border, 2px solid var(--rule)); border-top: var(--panel-head, var(--panel-border, 2px solid var(--rule)));
+                                    gap: 14px; justify-content: center;
+                                    background: var(--panel-bg, none); border-radius: var(--panel-radius, 0); backdrop-filter: var(--panel-blur, none); }
+[data-layout="panels"] .cw-weather::before { display: var(--panel-flag, block); content: ""; position: absolute; left: -2px; top: -2px; width: 120px; height: 4px; background: var(--warm); }
+[data-layout="panels"] .cw-wlabel { font-family: var(--label-font, inherit); display: block; font-size: 28px; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--warm); }
+[data-layout="panels"] .cw-wnow { display: flex; align-items: center; gap: 18px; }
+[data-layout="panels"] .cw-icon { width: 72px; height: 72px; margin: 0; flex: none; }
+[data-layout="panels"] .cw-temp { font-size: 124px; letter-spacing: 0; }
+[data-layout="panels"] .cw-temp[data-long] { font-size: 100px; }
+[data-layout="panels"] .cw-cond { font-size: 32px; font-weight: 500; letter-spacing: 0.04em; line-height: 1.1; text-transform: uppercase; margin-top: 0;
                                  white-space: normal; overflow-wrap: anywhere; }   /* "THUNDERSTORM WITH HAIL" wraps rather than clips */
-[data-theme="signal"] .cw-range { display: flex; gap: 5px; margin-top: 8px; }
-[data-theme="signal"] .cw-cell { width: 26px; height: 22px; background: var(--cell-off); }
-[data-theme="signal"] .cw-cell[data-on] { background: var(--warm); }
-[data-theme="signal"] .cw-hl { justify-content: space-between; font-size: 30px; font-weight: 500; letter-spacing: 0.1em; margin-top: 0; }
-[data-theme="signal"] .cw-lo { order: -1; }
-[data-theme="signal"] .cw-age { font-size: 24px; margin-top: 0; text-transform: uppercase; letter-spacing: 0.1em; }
-[data-theme="signal"] .cw-day { left: 56px; right: 56px; bottom: 52px; }
-[data-theme="signal"] .cw-day svg { width: 100%; }   /* stretches to the frame; only horizontal lines show in Signal */
-[data-theme="signal"] .cw-day .cw-tick, [data-theme="signal"] .cw-day .cw-tick-major, [data-theme="signal"] .cw-day .cw-now,
-[data-theme="signal"] .cw-day-labels { display: none; }
-[data-theme="signal"] .cw-day .cw-base { stroke: var(--cell-off); stroke-width: 4; }
-[data-theme="signal"] .cw-day .cw-elapsed { stroke: var(--load); stroke-width: 4; }
+[data-layout="panels"] .cw-range { display: flex; gap: var(--cell-gap, 5px); margin-top: 8px; border-radius: var(--bar-radius, 0); overflow: hidden; }
+[data-layout="panels"] .cw-cell { flex: 1 1 0; max-width: var(--range-cell-w, 26px); height: var(--range-cell-h, 22px); background: var(--cell-off); }
+[data-layout="panels"] .cw-cell[data-on] { background: var(--warm); }
+[data-layout="panels"] .cw-hl { justify-content: space-between; font-size: 30px; font-weight: 500; letter-spacing: 0.1em; margin-top: 0; }
+[data-layout="panels"] .cw-lo { order: -1; }
+[data-layout="panels"] .cw-age { font-size: 24px; margin-top: 0; text-transform: uppercase; letter-spacing: 0.1em; }
+[data-layout="panels"] .cw-day { left: 56px; right: 56px; bottom: 52px; }
+[data-layout="panels"] .cw-day svg { width: 100%; }   /* stretches to the frame; only horizontal lines show in Signal */
+[data-layout="panels"] .cw-day .cw-tick, [data-layout="panels"] .cw-day .cw-tick-major, [data-layout="panels"] .cw-day .cw-now,
+[data-layout="panels"] .cw-day-labels { display: none; }
+[data-layout="panels"] .cw-day .cw-base { stroke: var(--cell-off); stroke-width: 4; }
+[data-layout="panels"] .cw-day .cw-elapsed { stroke: var(--load); stroke-width: 4; }
 `;
 
 const WEATHER_EVERY_MS = 15 * 60_000;

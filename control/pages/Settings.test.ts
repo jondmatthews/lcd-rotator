@@ -5,7 +5,7 @@ import { html } from 'htm/preact';
 import { render } from 'preact';
 import { Settings } from './Settings.ts';
 import type { Api, State } from '../api.ts';
-import type { Backgrounds, Prefs } from '../../shared/protocol.ts';
+import { normalizeBackgrounds, type Backgrounds, type Prefs } from '../../shared/protocol.ts';
 
 const windows: Window[] = [];
 const roots: unknown[] = [];
@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
-async function mount(prefs: Prefs, backgrounds: Backgrounds = { instrument: null, signal: null }) {
+async function mount(prefs: Prefs, backgrounds: Backgrounds = normalizeBackgrounds(undefined)) {
   const win = new Window();
   windows.push(win);
   Object.assign(globalThis, { document: win.document, window: win, Event: win.Event });
@@ -43,7 +43,7 @@ async function mount(prefs: Prefs, backgrounds: Backgrounds = { instrument: null
 
 test('Settings: units and clock only; themes and backgrounds live on the Themes page', async () => {
   const { root } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' },
-    { instrument: null, signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.15, blur: 6 } });
+    normalizeBackgrounds({ signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.15, blur: 6 } }));
   for (const g of ['Sensor temperature units', 'Weather temperature units', 'Clock format']) assert.ok(root.querySelector(`[aria-label="${g}"]`), g);
   assert.equal(root.querySelector('[aria-label="Theme"]'), null);
   assert.equal(root.querySelector('[aria-label="Backgrounds"]'), null);

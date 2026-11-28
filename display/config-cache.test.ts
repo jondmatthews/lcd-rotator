@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { CONFIG_KEY, loadCachedConfig, saveCachedConfig } from './config-cache.ts';
-import type { DisplayConfig } from '../shared/protocol.ts';
+import { normalizeBackgrounds, type DisplayConfig } from '../shared/protocol.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
 
 const cfg: DisplayConfig = {
@@ -11,7 +11,7 @@ const cfg: DisplayConfig = {
   slides: [{ id: 'a', type: 'clock-weather', enabled: true, durationSec: 5, settings: {} }],
   prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' },
   sensorMap: emptySensorMap(),
-  backgrounds: { instrument: null, signal: null },
+  backgrounds: normalizeBackgrounds(undefined),
   playlists: [],
 };
 const storage = () => new Window().localStorage as unknown as Storage;

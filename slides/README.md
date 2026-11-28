@@ -64,19 +64,26 @@ Rules:
 
 ## Themes
 
-One theme applies to every slide (Settings → Theme). The display puts it on `#app` as `data-theme`, and
-`display/main.css` gives each theme its values for these variables:
+One theme applies to every slide (Themes page). The display puts it on `#app` as `data-theme`, plus its layout
+family as `data-layout` (`rings` or `panels`, from `shared/themes.ts`), and `display/main.css` gives each theme its
+values for these variables:
 
-`--bg --fg --muted --faint --rule --track --tick --tick-major --load --warm --cell-off --font --num-weight --glow`
+`--bg --fg --muted --faint --rule --track --tick --tick-major --load --warm --accent --cell-off --font --num-weight --glow`
 
-- **Use the variables, never fixed colours or fonts**, and your slide follows every theme with no extra work.
-  `--load` is for machine values and `--warm` for the outside world.
-- **Big numbers** get `font-weight: var(--num-weight); text-shadow: var(--glow);`.
-- **Layout changes only when you need them.** Add rules like `[data-theme="signal"] .my-thing { … }` and keep one
-  markup that serves every theme, so switching restyles the slide live without a remount.
-  `slides/system-stats` and `slides/clock-weather` both do this.
-- **A new theme** is an entry in `shared/themes.ts` plus an `#app[data-theme="<id>"]` block of variables in
-  `display/main.css`. Keep text at least 4.5:1 against `--bg`.
+- **Use the variables, never fixed colours or fonts**, and your slide follows every theme (dark and light) with no
+  extra work. `--load` is for machine values and `--warm` for the outside world.
+- **Big numbers** get `font-weight: var(--num-weight); text-shadow: var(--glow);`, and may also take
+  `font-family: var(--num-font, inherit); font-style: var(--num-style, normal)` (serif, italic and 7-segment themes).
+- **Layout changes only when you need them.** Key them on the layout family, never on a theme name:
+  `[data-layout="panels"] .my-thing { … }`, with one markup for every theme so switching restyles the slide live.
+  `slides/system-stats` and `slides/clock-weather` do this, and read optional variables for the panels look, each
+  with a fallback that is Signal's: `--bracket --panel-bg --panel-border --panel-head --panel-top --panel-radius
+  --panel-blur --panel-flag --cell-w --cell-h --cell-gap --bar-radius --range-cell-w --range-cell-h`, and
+  `--ring-width --ring-cap --label-font --occlude` for both layouts.
+- **A theme's backdrop** (grid, sun, scanlines) is drawn in `#app .decor` (under the background photo, hidden while
+  a photo shows) and `#app .decor-over` (over the slides), both created by `display/theme.ts`.
+- **A new theme** is an entry in `shared/themes.ts` plus an `#app[data-theme="<id>"]` block in `display/main.css`.
+  Keep text at least 4.5:1 against `--bg` and every colour of its backdrop (`display/theme.test.ts` checks).
 
 ## The server part (optional)
 

@@ -1,6 +1,7 @@
 // Display entry point. Runs inside the widget page (or /display/dev.html) and wires
 // the connection, rotation, stage and sensors together.
 import css from './main.css';
+import dseg7 from './fonts/DSEG7Classic-Bold.woff2';   // the Digital watch theme's numerals (SIL OFL, see fonts/)
 import { Rotation, type Scheduler } from './rotation.ts';
 import { Connection } from './connection.ts';
 import { loadCachedConfig, saveCachedConfig } from './config-cache.ts';
@@ -53,7 +54,7 @@ const sched: Scheduler = {
 };
 
 const style = document.createElement('style');
-style.textContent = css;
+style.textContent = `${css}\n@font-face { font-family: "DSEG7 Classic"; src: url(${dseg7}) format("woff2"); font-weight: 400 900; size-adjust: 72%; }`;   /* 7-segment digits run wide */
 document.head.appendChild(style);
 let root = document.getElementById('app');
 if (!root) { root = document.createElement('div'); root.id = 'app'; document.body.appendChild(root); }

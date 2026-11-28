@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { THEMES as ALL_THEMES } from './themes.ts';
+const noBackgrounds = () => Object.fromEntries(ALL_THEMES.map((t) => [t.id, null]));
 import { parseClientMessage, parseCommand } from './protocol.ts';
 
 const hello = {
@@ -85,11 +87,11 @@ test('normalizePrefs: theme defaults to instrument and ignores unknown themes', 
 
 test('normalizeBackgrounds: null for every theme, drops malformed entries, keeps valid ones', async () => {
   const { normalizeBackgrounds } = await import('./protocol.ts');
-  assert.deepEqual(normalizeBackgrounds(undefined), { instrument: null, signal: null });
-  assert.deepEqual(normalizeBackgrounds({ signal: { brightness: 0.2, blur: 3 } }), { instrument: null, signal: null });
-  assert.deepEqual(normalizeBackgrounds({ signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 'x', blur: 3 } }), { instrument: null, signal: null });
+  assert.deepEqual(normalizeBackgrounds(undefined), noBackgrounds());
+  assert.deepEqual(normalizeBackgrounds({ signal: { brightness: 0.2, blur: 3 } }), noBackgrounds());
+  assert.deepEqual(normalizeBackgrounds({ signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 'x', blur: 3 } }), noBackgrounds());
   const ok = { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.2, blur: 3 };
-  assert.deepEqual(normalizeBackgrounds({ signal: ok, neon: ok }), { instrument: null, signal: ok });
+  assert.deepEqual(normalizeBackgrounds({ signal: ok, neon: ok }), { ...noBackgrounds(), signal: ok });
 });
 
 // --- Plan 3: video ---------------------------------------------------------

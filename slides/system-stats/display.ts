@@ -5,20 +5,22 @@ import type { Prefs, SensorRole } from '../../shared/protocol.ts';
 // "Instrument" layout: CPU and GPU are two ring gauges. The ring's arc is the load (0–100 %, the number
 // sits in the gap at the bottom in the same colour); the big number in the middle is the temperature.
 // Coolant and pump share a quiet column on the right. Values snap at 5 fps; nothing animates.
-// The Signal theme reuses the same markup: brackets and segmented bars appear, the rings hide (see the CSS).
+// The panels layout (Signal and others) reuses the same markup: brackets and segmented bars appear, the rings
+// hide. Themes restyle both through CSS variables (display/main.css); the fallbacks here are Signal's look.
 const CSS = `
 .ss { position: absolute; inset: 0; box-sizing: border-box; padding: 0 56px; display: flex; align-items: center; gap: 48px; }
 .ss-gauge { position: relative; flex: 0 0 360px; height: 360px; }
 .ss-ring { position: absolute; inset: 0; width: 360px; height: 360px; overflow: visible; }
 .ss-ring .ss-tick { stroke: var(--tick); stroke-width: 3; }
 .ss-ring .ss-tick-major { stroke: var(--tick-major); stroke-width: 4; }
-.ss-ring circle { fill: none; stroke-width: 18; stroke-linecap: round; }
+.ss-ring circle { fill: none; stroke-width: var(--ring-width, 18); stroke-linecap: var(--ring-cap, round); }
 .ss-ring .ss-track { stroke: var(--track); }
 .ss-ring .ss-fill { stroke: var(--load); }
 .ss-ring .ss-fill[data-empty] { display: none; }
 .ss-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.ss-label { font-size: 28px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+.ss-label { font-family: var(--label-font, inherit); font-size: 28px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .ss-center .ss-label { font-size: 30px; margin-top: -14px; }
+.ss-value { font-family: var(--num-font, inherit); font-style: var(--num-style, normal); }
 .ss-temp .ss-value { display: block; font-size: 136px; font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1; letter-spacing: -0.02em;
                      font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 270px; overflow: hidden; text-align: center; }
 .ss-temp[data-long] .ss-value { font-size: 104px; }   /* "203°" when sensors are in °F */
@@ -32,38 +34,41 @@ const CSS = `
 .ss-coolant .ss-value { display: block; font-size: 112px; letter-spacing: -0.02em; }
 .ss-pump .ss-value { font-size: 68px; }
 .ss-unit { font-size: 30px; color: var(--muted); margin-left: 10px; }
-.ss-bracket, .ss-bar { display: none; }   /* Signal only */
+.ss-bracket, .ss-bar { display: none; }   /* panels only */
 
-/* ---- Signal: two bracket-framed panels with segmented load bars, coolant and pump in a strip below ---- */
-[data-theme="signal"] .ss { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 108px;
+/* ---- Panels: two bracket-framed panels with segmented load bars, coolant and pump in a strip below ---- */
+[data-layout="panels"] .ss { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr) 108px;
                             gap: 32px 40px; padding: 48px 56px; align-items: stretch; }
-[data-theme="signal"] .ss-gauge { flex: none; height: auto; box-sizing: border-box; padding: 32px 44px;
-                                  display: flex; flex-direction: column; justify-content: space-between; }
-[data-theme="signal"] .ss-ring { display: none; }
-[data-theme="signal"] .ss-center { display: contents; }
-[data-theme="signal"] .ss-label { font-weight: 500; letter-spacing: 0.18em; }
-[data-theme="signal"] .ss-center .ss-label { margin: 0; font-size: 32px; font-weight: 600; color: var(--load); }
-[data-theme="signal"] .ss-temp .ss-value { font-size: 168px; line-height: 0.95; max-width: none; text-align: left; letter-spacing: 0; }
-[data-theme="signal"] .ss-temp[data-long] .ss-value { font-size: 150px; }
-[data-theme="signal"] .ss-bracket { display: block; position: absolute; width: 36px; height: 36px; border: 0 solid var(--load); }
-[data-theme="signal"] .ss-bracket.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
-[data-theme="signal"] .ss-bracket.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
-[data-theme="signal"] .ss-bracket.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
-[data-theme="signal"] .ss-bracket.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
-[data-theme="signal"] .ss-loadrow { display: flex; align-items: center; gap: 18px; }
-[data-theme="signal"] .ss-bar { display: flex; gap: 4px; }   /* 20 cells + "100%" fit the panel */
-[data-theme="signal"] .ss-cell { width: 12px; height: 30px; background: var(--cell-off); }
-[data-theme="signal"] .ss-cell[data-on] { background: var(--load); }
-[data-theme="signal"] .ss-load { position: static; text-align: left; }
-[data-theme="signal"] .ss-load .ss-value { font-size: 36px; font-weight: 600; color: var(--fg); }
-[data-theme="signal"] .ss-loop { grid-column: 1 / -1; align-self: stretch;   /* fill the 108px row (Instrument centres its column) */
+[data-layout="panels"] .ss-gauge { flex: none; height: auto; box-sizing: border-box; padding: 32px 44px;
+                                  display: flex; flex-direction: column; justify-content: space-between;
+                                  background: var(--panel-bg, none); border: var(--panel-border, 0); border-top: var(--panel-head, var(--panel-border, 0));
+                                  border-radius: var(--panel-radius, 0); backdrop-filter: var(--panel-blur, none); }
+[data-layout="panels"] .ss-ring { display: none; }
+[data-layout="panels"] .ss-center { display: contents; }
+[data-layout="panels"] .ss-label { font-weight: 500; letter-spacing: 0.18em; }
+[data-layout="panels"] .ss-center .ss-label { margin: 0; font-size: 32px; font-weight: 600; color: var(--load); }
+[data-layout="panels"] .ss-temp .ss-value { font-size: 168px; line-height: 0.95; max-width: none; text-align: left; letter-spacing: 0; }
+[data-layout="panels"] .ss-temp[data-long] .ss-value { font-size: 150px; }
+[data-layout="panels"] .ss-bracket { display: var(--bracket, block); position: absolute; width: 36px; height: 36px; border: 0 solid var(--load); }
+[data-layout="panels"] .ss-bracket.tl { left: 0; top: 0; border-left-width: 4px; border-top-width: 4px; }
+[data-layout="panels"] .ss-bracket.tr { right: 0; top: 0; border-right-width: 4px; border-top-width: 4px; }
+[data-layout="panels"] .ss-bracket.bl { left: 0; bottom: 0; border-left-width: 4px; border-bottom-width: 4px; }
+[data-layout="panels"] .ss-bracket.br { right: 0; bottom: 0; border-right-width: 4px; border-bottom-width: 4px; }
+[data-layout="panels"] .ss-loadrow { display: flex; align-items: center; gap: 18px; }
+[data-layout="panels"] .ss-bar { display: flex; gap: var(--cell-gap, 4px); border-radius: var(--bar-radius, 0); overflow: hidden; }   /* 20 cells + "100%" fit the panel */
+[data-layout="panels"] .ss-cell { width: var(--cell-w, 12px); height: var(--cell-h, 30px); background: var(--cell-off); }
+[data-layout="panels"] .ss-cell[data-on] { background: var(--load); }
+[data-layout="panels"] .ss-load { position: static; text-align: left; }
+[data-layout="panels"] .ss-load .ss-value { font-size: 36px; font-weight: 600; color: var(--fg); }
+[data-layout="panels"] .ss-loop { grid-column: 1 / -1; align-self: stretch;   /* fill the 108px row (Instrument centres its column) */
                                  flex-direction: row; align-items: center; justify-content: space-between; gap: 32px;
-                                 border: 2px solid var(--rule); border-top: 4px solid var(--warm); padding: 0 44px; }
-[data-theme="signal"] .ss-stat { display: flex; align-items: baseline; gap: 22px; }
-[data-theme="signal"] .ss-stat .ss-label { font-size: 28px; color: var(--warm); }
-[data-theme="signal"] .ss-coolant .ss-value, [data-theme="signal"] .ss-pump .ss-value { display: inline; font-size: 64px; letter-spacing: 0; text-shadow: none; }
-[data-theme="signal"] .ss [data-missing] .ss-value { color: var(--tick-major); text-shadow: none; }   /* dim, no glow */
-[data-theme="signal"] .ss-unit { font-size: 28px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; margin-left: 0; }
+                                 border: var(--panel-border, 2px solid var(--rule)); border-top: var(--panel-top, 4px solid var(--warm)); padding: 0 44px;
+                                 background: var(--panel-bg, none); border-radius: var(--panel-radius, 0); backdrop-filter: var(--panel-blur, none); }
+[data-layout="panels"] .ss-stat { display: flex; align-items: baseline; gap: 22px; }
+[data-layout="panels"] .ss-stat .ss-label { font-size: 28px; color: var(--warm); }
+[data-layout="panels"] .ss-coolant .ss-value, [data-layout="panels"] .ss-pump .ss-value { display: inline; font-size: 64px; letter-spacing: 0; text-shadow: none; }
+[data-layout="panels"] .ss [data-missing] .ss-value { color: var(--tick-major); text-shadow: none; }   /* dim, no glow */
+[data-layout="panels"] .ss-unit { font-size: 28px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; margin-left: 0; }
 `;
 
 const FORMAT: Record<SensorRole, (value: string | null, units: string, prefs: Prefs) => string> = {
