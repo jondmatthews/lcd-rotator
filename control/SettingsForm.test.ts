@@ -106,3 +106,42 @@ test('a field with `when` is hidden while that switch is off', () => {
   assert.equal(!!mount(fields, { overlay: false }).root.querySelector('[data-key="role"]'), false);
   assert.equal(!!mount(fields, { overlay: true }).root.querySelector('[data-key="role"]'), true);
 });
+
+// --- Plan 5: checkbox lists, options from the slide's server, photo albums -----------------------
+test('multi: a checkbox per option; the value is the list of ticked ones', async () => {
+  const fields: SettingField[] = [{ key: 'cams', label: 'Cameras', kind: 'multi', default: [], options: [{ value: 'a', label: 'Front' }, { value: 'b', label: 'Back' }] }];
+  const { root, changes, fire } = mount(fields, { cams: ['b'] });
+  const boxes = [...root.querySelectorAll('input[data-multi="cams"]')] as unknown as HTMLInputElement[];
+  assert.deepEqual(boxes.map((b) => [b.value, b.checked]), [['a', false], ['b', true]]);
+  boxes[0]!.checked = true;
+  fire(boxes[0], 'change');
+  await tick();
+  assert.deepEqual(changes.at(-1), { cams: ['a', 'b'] });
+});
+
+test('options can come from the slide\'s server part (select and multi)', async () => {
+  const fields: SettingField[] = [
+    { key: 'cam', label: 'Camera', kind: 'select', default: '', source: '/cameras' },
+    { key: 'cams', label: 'Cameras', kind: 'multi', default: [], source: '/cameras' },
+  ];
+  const asked: string[] = [];
+  const { root } = mount(fields, { cam: 'b' }, { loadOptions: async (src: string) => { asked.push(src); return [{ value: 'a', label: 'Front door' }, { value: 'b', label: 'Garage' }]; } });
+  for (let i = 0; i < 30 && !root.querySelector('input[data-multi="cams"]'); i++) await tick(10);
+  const sel = root.querySelector('select[data-key="cam"]') as unknown as HTMLSelectElement;
+  assert.deepEqual([...sel.querySelectorAll('option')].map((o) => o.textContent), ['Front door', 'Garage']);
+  assert.equal(sel.value, 'b');
+  assert.equal(root.querySelectorAll('input[data-multi="cams"]').length, 2);
+  assert.ok(asked.length >= 1 && asked.every((x) => x === '/cameras'));
+});
+
+test('multi from sensors: only the sensors in those units', () => {
+  const fields: SettingField[] = [{ key: 'hide', label: 'Hide', kind: 'multi', default: [], source: 'sensors:rpm' }];
+  const { root } = mount(fields, {}, { sensorOptions: [{ id: 'f1', label: 'Fan 1', units: 'rpm' }, { id: 't1', label: 'Temp', units: '°C' }] });
+  assert.deepEqual([...root.querySelectorAll('input[data-multi="hide"]')].map((b) => (b as unknown as HTMLInputElement).value), ['f1']);
+});
+
+test('photos: the album field is drawn by the page (it needs the slide)', () => {
+  const fields: SettingField[] = [{ key: 'album', label: 'Photos', kind: 'photos', default: null }];
+  const { root } = mount(fields, {}, { renderPhotos: () => html`<div data-testid="album">album here</div>` });
+  assert.equal(root.querySelector('[data-testid="album"]')?.textContent, 'album here');
+});

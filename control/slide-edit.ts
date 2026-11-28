@@ -60,6 +60,7 @@ export function slideSummary(s: SlideInstance, fields: SettingField[], playlists
       case 'number': case 'duration': return `${f.label} ${String(v)}`;
       case 'text': return String(v);
       case 'playlist': return `Plays ${(playlists.find((p) => p.id === v) ?? playlists.find((p) => p.id === 'main'))?.name ?? 'Main'}`;
+      case 'multi': return Array.isArray(v) && v.length ? `${f.label} ${v.length}` : '';
       default: return '';
     }
   });
