@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FakeScheduler } from '../../display/testing/fake-scheduler.ts';
 import { createMedia } from '../../display/media.ts';
-import { playRange, STALL_MS, VisitPlayer, type VideoLike } from './player.ts';
+import { playRange, RESUME_REWIND_SEC, STALL_MS, VisitPlayer, type VideoLike } from './player.ts';
 import type { PlayItem } from '../../shared/protocol.ts';
 
 const item = (id: string, over: Partial<PlayItem> = {}): PlayItem => ({ id, title: id, file: `${id}.webm`, poster: `${id}.jpg`, durationSec: 10,
@@ -218,4 +218,126 @@ test('the cap counts from where the video starts and never lengthens a shorter r
   assert.deepEqual(playRange(item('a', { mode: 'segment', startSec: 10, endSec: 60, durationSec: 100 }), () => 0, 20), { start: 10, end: 30 });
   assert.deepEqual(playRange(item('a', { mode: 'segment', startSec: 10, endSec: 15, durationSec: 100 }), () => 0, 20), { start: 10, end: 15 });
   assert.deepEqual(playRange(item('a', { durationSec: 100 }), () => 0, null), { start: 0, end: 100 });
+});
+
+// --- Plan 3d: continue across visits --------------------------------------------------------------
+const long = (id: string, over: Partial<PlayItem> = {}) => item(id, { durationSec: 100, resume: true, ...over });
+const startAt = (src: string | null) => Number(/#t=([\d.]+)$/.exec(src ?? '')?.[1]);
+
+test('playRange from a bookmark rewinds 2 s, never before the start, and caps from there', () => {
+  assert.equal(RESUME_REWIND_SEC, 2);
+  assert.deepEqual(playRange(long('a'), () => 0, 10, 30), { start: 28, end: 38 });
+  assert.deepEqual(playRange(long('a', { mode: 'segment', startSec: 20, endSec: 90 }), () => 0, 10, 21), { start: 20, end: 30 });
+  assert.deepEqual(playRange(long('a'), () => 0, null, 95), { start: 93, end: 100 });
+});
+
+test('a continuing video plays Duration, then the next visit picks up 2 s before where it stopped', () => {
+  const s = setup([long('L'), 'B'], { maxItemSec: 10 });
+  s.player.start();
+  assert.equal(startAt(s.video.src), 0);
+  s.play(10_100);
+  assert.equal(s.done(), 1);
+  assert.equal(s.media.peek('main')?.id, 'L', 'the playlist stays on L');
+  assert.deepEqual(s.media.bookmark('main'), { videoId: 'L', file: 'L.webm', atSec: 10 });
+  s.player.stop();
+  s.player.start();
+  assert.equal(s.video.playingId, 'L');
+  assert.equal(startAt(s.video.src), 8);
+});
+
+test('a continuing video that finishes clears its bookmark and the playlist moves on', () => {
+  const s = setup([long('L', { durationSec: 15 }), 'B'], { maxItemSec: 10 });
+  s.player.start();
+  s.play(10_100);
+  s.player.stop();
+  s.player.start();
+  assert.equal(startAt(s.video.src), 8);
+  s.play(7100);
+  assert.equal(s.done(), 2);
+  s.player.stop();   // the rotation hides the slide after done: no new bookmark at the end
+  assert.equal(s.media.bookmark('main'), null);
+  assert.equal(s.media.peek('main')?.id, 'B');
+});
+
+test('a cut-off continuing video ends the visit early', () => {
+  const s = setup([item('A', { durationSec: 5 }), long('L'), 'B'], { itemsPerVisit: 3, maxItemSec: 10 });
+  s.player.start();
+  s.play(5100);
+  assert.equal(s.video.playingId, 'L');
+  s.play(10_100);
+  assert.equal(s.done(), 1);
+  assert.equal(s.video.playingId, 'L', 'B never started');
+  assert.equal(s.media.peek('main')?.id, 'L');
+});
+
+test('hidden part-way, it resumes from where it was hidden', () => {
+  const s = setup([long('L'), 'B'], { maxItemSec: 10 });
+  s.player.start();
+  s.play(4000);
+  s.player.stop();
+  assert.equal(s.media.bookmark('main')?.atSec, 4);
+  s.player.start();
+  assert.equal(startAt(s.video.src), 2);
+});
+
+test('hidden again straight after resuming does not creep backwards', () => {
+  const s = setup([long('L'), 'B'], { maxItemSec: 10 });
+  s.player.start();
+  s.play(10_100);
+  s.player.stop();
+  s.player.start();          // from 8
+  s.player.stop();           // hidden at once
+  assert.equal(s.media.bookmark('main')?.atSec, 10);
+});
+
+test('Play now elsewhere is not undone by the old player stopping', () => {
+  const s = setup([long('L'), 'B'], { maxItemSec: 10 });
+  s.player.start();
+  s.play(3000);
+  s.media.jumpTo('main', 'B');
+  s.player.stop();
+  assert.equal(s.media.peek('main')?.id, 'B');
+  assert.equal(s.media.bookmark('main'), null);
+});
+
+test('a stale bookmark is ignored and dropped: another file, or outside the range', () => {
+  for (const changed of [long('L', { file: 'L2.webm' }), long('L', { mode: 'segment', startSec: 0, endSec: 40 })]) {
+    const s = setup([long('L'), 'B'], { maxItemSec: 10 });
+    s.media.hold('main', s.media.next('main')!, 50);   // as if a visit stopped L at 50 s
+    s.media.setPlaylists([{ id: 'main', name: 'Main', items: [changed, item('B')] }]);
+    s.player.start();
+    assert.ok(s.video.src!.includes(`/${changed.file}#`), s.video.src!);
+    assert.equal(startAt(s.video.src), 0);
+    assert.equal(s.media.bookmark('main'), null);
+  }
+});
+
+test('resume switched off: the bookmark is ignored and the video starts at its start', () => {
+  const s = setup([long('L'), 'B'], { maxItemSec: 10 });
+  s.media.hold('main', s.media.next('main')!, 50);
+  s.media.setPlaylists([{ id: 'main', name: 'Main', items: [long('L', { resume: false }), item('B')] }]);
+  s.player.start();
+  assert.equal(startAt(s.video.src), 0);
+  assert.equal(s.media.bookmark('main'), null);
+});
+
+test('a video with resume off is capped and moves on as before, leaving no bookmark', () => {
+  const s = setup([item('A', { durationSec: 100 }), 'B'], { maxItemSec: 4 });
+  s.player.start();
+  s.play(4500);
+  assert.equal(s.done(), 1);
+  s.player.stop();
+  assert.equal(s.media.bookmark('main'), null);
+  assert.equal(s.media.peek('main')?.id, 'B');
+});
+
+test('paused: a continuing video plays past the cap to its end, then loops', () => {
+  const s = setup([long('L', { durationSec: 20 }), 'B'], { maxItemSec: 5, paused: true });
+  s.player.start();
+  s.play(12_000);
+  assert.equal(s.video.playingId, 'L');
+  assert.ok(s.video.currentTime > 10, `kept going past the 5 s cap (${s.video.currentTime})`);
+  s.play(9000);
+  assert.ok(s.video.currentTime < 5, `looped after its end (${s.video.currentTime})`);
+  assert.equal(s.done(), 0);
 });
