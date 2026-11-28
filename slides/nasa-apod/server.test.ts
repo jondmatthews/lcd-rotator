@@ -21,7 +21,7 @@ function setup(entries: Record<string, { media_type: string; title?: string; url
   }) as typeof fetch;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apod-'));
   const part = createApodServer({ baseUrl: 'https://api.test' });
-  part.init!({ dataDir, now: () => now, fetch: fetchImpl, secret: (n) => (n === 'nasaKey' ? (o.key ?? null) : null), log() {} } as unknown as SlidePartContext);
+  part.init!({ dataDir, now: () => now, fetch: fetchImpl, secret: (n: string) => (n === 'nasaKey' ? (o.key ?? null) : null), log() {} } as unknown as SlidePartContext);
   const get = (p: string) => part.handle({ method: 'GET', path: p.split('?')[0]!, query: new URLSearchParams(p.split('?')[1] ?? ''), body: undefined });
   return { part, get, calls, dataDir, advance: (ms: number) => { now += ms; } };
 }
