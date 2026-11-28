@@ -6,7 +6,7 @@ import { playRange, STALL_MS, VisitPlayer, type VideoLike } from './player.ts';
 import type { PlayItem } from '../../shared/protocol.ts';
 
 const item = (id: string, over: Partial<PlayItem> = {}): PlayItem => ({ id, title: id, file: `${id}.webm`, poster: `${id}.jpg`, durationSec: 10,
-  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, ...over });
+  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false, ...over });
 
 class FakeVideo implements VideoLike {
   currentTime = 0;

@@ -4,7 +4,7 @@ import { createMedia, findVideoSlide } from './media.ts';
 import type { PlayItem, Playlist, SlideInstance } from '../shared/protocol.ts';
 
 const item = (id: string): PlayItem => ({ id, title: id, file: `${id}.webm`, poster: `${id}.jpg`, durationSec: 10,
-  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false });
+  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false });
 const main = (...ids: string[]): Playlist[] => [{ id: 'main', name: 'Main', items: ids.map(item) }];
 function memStorage(): Storage {
   const m = new Map<string, string>();

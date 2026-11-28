@@ -5,7 +5,7 @@ import { MEDIA_FILE_RE, PLAY_DEFAULTS, validateVideoPatch, VIDEO_ID_RE } from '.
 const cur = { ...PLAY_DEFAULTS, title: 'Clip', fit: 'whole' as const };
 
 test('PLAY_DEFAULTS match the spec', () => {
-  assert.deepEqual(PLAY_DEFAULTS, { mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false });
+  assert.deepEqual(PLAY_DEFAULTS, { mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false });
 });
 test('id and file name patterns', () => {
   assert.ok(VIDEO_ID_RE.test('0123456789'));
@@ -56,4 +56,11 @@ test('unknown keys and non-objects are refused', () => {
 });
 test('times are checked only against a known duration (still converting: no upper bound)', () => {
   assert.deepEqual(validateVideoPatch({ startSec: 500 }, null, cur), { startSec: 500 });
+});
+test('resume only with full or segment; leaving for duration mode turns it off', () => {
+  assert.deepEqual(validateVideoPatch({ resume: true }, 100, cur), { resume: true });
+  assert.deepEqual(validateVideoPatch({ resume: true, mode: 'segment', startSec: 5, endSec: 50 }, 100, cur), { resume: true, mode: 'segment', startSec: 5, endSec: 50 });
+  assert.throws(() => validateVideoPatch({ resume: true, mode: 'duration' }, 100, cur), /continue across visits only works/);
+  assert.throws(() => validateVideoPatch({ resume: 'yes' }, 100, cur), /resume must be true or false/);
+  assert.deepEqual(validateVideoPatch({ mode: 'duration' }, 100, { ...cur, resume: true }), { mode: 'duration', resume: false });
 });

@@ -114,7 +114,7 @@ test('status with a string videoId keeps it; a non-string becomes null', () => {
 });
 
 const item = { id: '0123456789', title: 'Clip', file: '0123456789-abcdefabcdef.webm', poster: '0123456789-abcdefabcdef.jpg',
-  durationSec: 12.5, mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false };
+  durationSec: 12.5, mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false };
 test('normalizePlaylists: a missing value (config cached before Plan 3) is []', () => {
   assert.deepEqual(normalizePlaylists(undefined), []);
   assert.deepEqual(normalizePlaylists('nope'), []);
@@ -128,4 +128,10 @@ test('normalizePlaylists drops a malformed item and a malformed playlist', () =>
   assert.deepEqual(normalizePlaylists([{ id: 'main', name: 'Main', items: [noFile, item] }, { id: 5 }]),
     [{ id: 'main', name: 'Main', items: [item] }]);
   assert.deepEqual(normalizePlaylists([{ id: 'main', name: 'Main', items: [{ ...item, mode: 'loop' }] }])[0]!.items, []);
+});
+test('normalizePlaylists: an item cached before resume existed loads with resume false', () => {
+  const { resume: _r, ...old } = item;
+  assert.equal(normalizePlaylists([{ id: 'main', name: 'Main', items: [old] }])[0]!.items[0]!.resume, false);
+  assert.equal(normalizePlaylists([{ id: 'main', name: 'Main', items: [{ ...old, resume: true }] }])[0]!.items[0]!.resume, true);
+  assert.deepEqual(normalizePlaylists([{ id: 'main', name: 'Main', items: [{ ...old, resume: 'yes' }] }])[0]!.items, []);
 });

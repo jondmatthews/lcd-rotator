@@ -24,14 +24,14 @@ export interface VideoInfo extends PlaySettings {
 }
 export type VideoPatch = Partial<PlaySettings & { title: string; fit: VideoFit }>;
 
-export const PLAY_DEFAULTS: PlaySettings = { mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false };
+export const PLAY_DEFAULTS: PlaySettings = { mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false };
 export const PLAY_SEC_LIMITS = [3, 600] as const;
 export const TITLE_MAX = 120;
 export const VIDEO_ID_RE = /^[0-9a-f]{10}$/;
 export const MEDIA_FILE_RE = /^[0-9a-f]{10}-[0-9a-f]{12}\.(webm|jpg)$/;
 
 const MODES: readonly PlayMode[] = ['full', 'segment', 'duration'];
-const KEYS = new Set(['mode', 'startSec', 'endSec', 'playSec', 'random', 'title', 'fit']);
+const KEYS = new Set(['mode', 'startSec', 'endSec', 'playSec', 'random', 'resume', 'title', 'fit']);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /**
@@ -75,15 +75,21 @@ export function validateVideoPatch(patch: unknown, durationSec: number | null, c
     if (typeof p.random !== 'boolean') throw new Error('random must be true or false');
     out.random = p.random;
   }
+  if ('resume' in p) {
+    if (typeof p.resume !== 'boolean') throw new Error('resume must be true or false');
+    out.resume = p.resume;
+  }
 
   // Check the settings as they'd stand after the change.
   const next = { ...current, ...out };
   if (current.random && next.mode !== 'duration' && !('random' in p)) { out.random = false; next.random = false; }
+  if (current.resume && next.mode === 'duration' && !('resume' in p)) { out.resume = false; next.resume = false; }
   if (next.startSec < 0 || (durationSec !== null && next.startSec >= durationSec)) throw new Error('start must be within the video');
   if (next.mode === 'segment') {
     if (next.endSec === null || next.endSec <= next.startSec) throw new Error('end must be after the start');
     if (durationSec !== null && next.endSec > durationSec) throw new Error('end must be within the video');
   }
   if (next.random && next.mode !== 'duration') throw new Error('random start only works with the "play N seconds" mode');
+  if (next.resume && next.mode === 'duration') throw new Error('continue across visits only works with "whole video" or "start to end"');
   return out;
 }
