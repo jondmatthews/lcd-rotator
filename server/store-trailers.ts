@@ -71,6 +71,7 @@ export function trailerMethods(db: DatabaseSync, d: {
       return toFeed(one.get(id) as unknown as FeedRow);
     },
     deleteTrailerFeed(id) {
+      db.prepare('UPDATE videos SET tmdb_movie_id = NULL WHERE id IN (SELECT video_id FROM playlist_items WHERE playlist_id = ?)').run(id);
       db.prepare('DELETE FROM trailer_feeds WHERE playlist_id = ?').run(id);
       db.prepare('DELETE FROM trailer_movies WHERE playlist_id = ?').run(id);
     },
