@@ -75,3 +75,24 @@ a cooling view, his security cameras and his network. Desktop control page as be
 
 Visual design of each slide (within the theme system), exact UniFi response mapping (verified against
 Jon's console once keys exist), cache timings.
+
+## Changes while building and after review (2026-11-28)
+
+- **NASA's APOD service is broken** (Nov 2026: every date, even the archive, comes back as the NASA website's
+  logo titled "NASA Science"). The slide recognises that placeholder and, when APOD has nothing usable (looking
+  back 3 days, or at once on a rate limit / server error), shows a **NASA Image Library** picture instead: one
+  per day from a rotating list of space topics, credited as "NASA Image Library". An older APOD (today's not
+  posted yet) is shown and looked for again every 30 minutes.
+- **Photos**: JPEG, PNG and WebP only (no HEIC; iPhone "Most Compatible" exports JPEG). An album whose slide is
+  deleted is removed after 24 hours (so Undo keeps it).
+- **Private data isn't readable by other websites**: camera, photo, network and integration routes answer CORS
+  only for the widget (Origin "null") and the control page. Changing the UniFi console address clears both
+  keys, so they're never sent to a new host. (A full Host-header allowlist against DNS rebinding was left out:
+  it could lock out however the LCD reaches the server.)
+- **Network**: rates missing from UniFi's answer show "—"; no gateway found says so (tiles still shown); after
+  30 s of failures the old numbers are dropped rather than shown as current.
+- **Camera**: a camera's next picture replaces the current one only once loaded (cycle mode included); a tile
+  still waiting isn't asked again.
+- **Ambient** paints at most 30 times a second; previews on the control page draw one still frame (Camera
+  previews load one picture, no polling).
+- Cooling has no ambient/case temperature tile (not in this pass).

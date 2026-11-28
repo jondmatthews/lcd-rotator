@@ -9,6 +9,7 @@ import { isUsable } from '../../shared/sensor-roles.ts';
 import type { DisplayConfig, SlideInstance } from '../../shared/protocol.ts';
 import { Icon } from '../icons.ts';
 import { Empty, Menu, Notice, explain } from '../ui.ts';
+import { PhotoAlbum } from '../PhotoAlbum.ts';
 
 type Status = { kind: 'idle' | 'saving' | 'saved' | 'problem' | 'error'; text: string };
 
@@ -67,7 +68,7 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
       setDraft(s.config.slides);
       setLoadError(null);
     } catch (e) { setLoadError(e instanceof Error ? e.message : String(e)); }
-    api.getSensors().then((x) => setSensorOptions(x.catalog.filter(isUsable).map((c) => ({ id: c.id, label: `${c.device} / ${c.name}` })))).catch(() => {});
+    api.getSensors().then((x) => setSensorOptions(x.catalog.filter(isUsable).map((c) => ({ id: c.id, label: `${c.device} / ${c.name}`, units: c.units })))).catch(() => {});
   };
   useEffect(() => { void load(); }, []);
 
@@ -202,7 +203,9 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
                 label=${s.type === 'video' ? 'Each video plays up to' : undefined} />
               <${SettingsForm} fields=${t?.settings ?? []} value=${s.settings}
                 onChange=${(v: Record<string, unknown>) => patch(s.id, { settings: v })} geocode=${api.geocode} sensorOptions=${sensorOptions}
-                playlistOptions=${playlists} />
+                playlistOptions=${playlists}
+                loadOptions=${(src: string) => api.slide<{ value: string; label: string }[]>(s.type, 'GET', src)}
+                renderPhotos=${() => html`<${PhotoAlbum} api=${api} slideId=${s.id} />`} />
               <div class="panel-actions">
                 <button type="button" class="btn icon-only" onClick=${() => setDraft(move(draft, s.id, -1))} disabled=${i === 0} aria-label="Move up" title="Move up"><${Icon} name="up" /></button>
                 <button type="button" class="btn icon-only" onClick=${() => setDraft(move(draft, s.id, 1))} disabled=${i === draft.length - 1} aria-label="Move down" title="Move down"><${Icon} name="down" /></button>

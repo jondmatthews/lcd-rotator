@@ -443,3 +443,85 @@ test('the preview page can follow the LCD (?follow=1)', async () => {
   const html = await (await fetch(`${base}/display/thumb.html?follow=1`)).text();
   assert.match(html, /follow: params\.get\('follow'\) === '1'/);
 });
+
+// --- Plan 5: slide server parts get context, send images, receive uploads -------------------------
+test('a slide server part is started with context: data dir, secrets, sensors', async () => {
+  const box: { ctx?: Parameters<NonNullable<SlideServerPart['init']>>[0] } = {};
+  let closed = 0;
+  const part: SlideServerPart = { type: 'ctx', init(c) { box.ctx = c; }, close() { closed++; }, async handle() { return { status: 200, body: {} }; } };
+  const { store, tmp } = await setup(undefined, { slideServers: new Map([['ctx', part]]) });
+  const ctx = box.ctx!;
+  assert.equal(ctx.dataDir, tmp);
+  store.setSecret('nasaKey', 'abc');
+  assert.equal(ctx.secret('nasaKey'), 'abc');
+  assert.equal(ctx.secret('nope'), null);
+  assert.deepEqual(ctx.sensorValues(), {});
+  assert.equal(typeof ctx.sensorMap(), 'object');
+  assert.equal(typeof ctx.now(), 'number');
+  void closed;
+});
+
+test('a slide server part can answer with an image and receive one', async () => {
+  let got: unknown = null;
+  const part: SlideServerPart = {
+    type: 'img',
+    async handle(req) {
+      if (req.method === 'POST') { got = req.body; return { status: 201, body: { ok: true } }; }
+      return { status: 200, bytes: Buffer.from([0xff, 0xd8, 0xff, 1]), contentType: 'image/jpeg', cacheSeconds: 60 };
+    },
+  };
+  const { base } = await setup(undefined, { slideServers: new Map([['img', part]]) });
+  const r = await fetch(base + '/api/slides/img/pic');
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('content-type'), 'image/jpeg');
+  assert.equal(r.headers.get('cache-control'), 'public, max-age=60');
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [0xff, 0xd8, 0xff, 1]);
+  const up = await fetch(base + '/api/slides/img/upload', { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) });
+  assert.equal(up.status, 201);
+  assert.ok(Buffer.isBuffer(got));
+  assert.deepEqual([...(got as Buffer)], [0x89, 0x50, 0x4e, 0x47]);
+});
+
+test('integrations: keys are write-only, the UniFi host has a default, null clears', async () => {
+  const { base, store } = await setup();
+  const get = async () => (await fetch(base + '/api/integrations')).json();
+  assert.deepEqual(await get(), { unifiHost: '192.168.0.1', unifiNetworkKey: null, unifiProtectKey: null, nasaKey: null });
+  const r = await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ unifiHost: ' 10.0.0.1 ', unifiNetworkKey: 'netnetnetnetnetkey1', unifiProtectKey: 'protprotprotkey2', nasaKey: 'nasanasanasakey3' }) });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await get(), { unifiHost: '10.0.0.1', unifiNetworkKey: 'key1', unifiProtectKey: 'key2', nasaKey: 'key3' });
+  assert.equal(store.secret('unifiNetworkKey'), 'netnetnetnetnetkey1');
+  assert.ok(!JSON.stringify(await (await fetch(base + '/api/state')).json()).includes('netnetnet'));
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nasaKey: null }) });
+  assert.equal((await get()).nasaKey, null);
+  assert.equal((await get()).unifiProtectKey, 'key2', 'fields left out are kept');
+  const bad = await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: 'http://evil/../' }) });
+  assert.equal(bad.status, 400);
+});
+
+// --- review: private data isn't readable by other websites; keys never follow a new console address ---
+test('cameras, photos, network and integrations are readable only by the widget and the control page', async () => {
+  const part: SlideServerPart = { type: 'unifi-camera', async handle() { return { status: 200, body: [] }; } };
+  const { base } = await setup(undefined, { slideServers: new Map([['unifi-camera', part]]) });
+  const acao = async (p: string, origin?: string) => (await fetch(base + p, { headers: origin ? { Origin: origin } : {} })).headers.get('access-control-allow-origin');
+  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'https://evil.example'), null);
+  assert.equal(await acao('/api/integrations', 'https://evil.example'), null);
+  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'null'), 'null', 'the widget (a file:// page)');
+  assert.equal(await acao('/api/state', 'https://evil.example'), '*', 'ordinary reads stay open');
+  const pre = await fetch(base + '/api/slides/unifi-camera/cameras', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET' } });
+  assert.equal(pre.headers.get('access-control-allow-origin'), null);
+});
+
+test('changing the UniFi console address clears both keys', async () => {
+  const { base, store } = await setup();
+  store.setSecret('unifiNetworkKey', 'netnetnetnetnet1');
+  store.setSecret('unifiProtectKey', 'protprotprotprot2');
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: 'evil.example' }) });
+  assert.equal(store.secret('unifiNetworkKey'), null);
+  assert.equal(store.secret('unifiProtectKey'), null);
+  store.setSecret('unifiProtectKey', 'protprotprotprot2');
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: 'evil.example', nasaKey: 'nasanasanasa1' }) });
+  assert.equal(store.secret('unifiProtectKey'), 'protprotprotprot2', 'the same address again keeps them');
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: '192.168.0.2', unifiProtectKey: 'newnewnewnewkey3' }) });
+  assert.equal(store.secret('unifiProtectKey'), 'newnewnewnewkey3', 'keys sent with the new address are kept');
+});

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SettingField } from '../display/slide-api.ts';
 import type { Place } from './api.ts';
 
-export interface SensorOption { id: string; label: string }
+export interface SensorOption { id: string; label: string; units?: string }
+export interface Option { value: string; label: string }
 
 interface Props {
   fields: SettingField[];
@@ -14,6 +15,10 @@ interface Props {
   sensorOptions?: SensorOption[];
   /** the playlists a Video slide can play */
   playlistOptions?: { id: string; name: string }[];
+  /** options for a field with a `source` on the slide's server part */
+  loadOptions?: (source: string) => Promise<Option[]>;
+  /** draws a `photos` field (the page knows the slide) */
+  renderPhotos?: (field: SettingField) => unknown;
 }
 
 /** A field with `when` applies only while that boolean setting is on. */
@@ -57,6 +62,27 @@ function LocationField(p: { field: SettingField; value: unknown; set(v: unknown)
 
 export function SettingsForm(props: Props) {
   const set = (key: string, v: unknown) => props.onChange({ ...props.value, [key]: v });
+  // Options loaded from the slide's server part, by source path.
+  const [loaded, setLoaded] = useState<Record<string, Option[]>>({});
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
+  const remote = [...new Set(props.fields.map((f) => f.source).filter((x): x is string => !!x && !x.startsWith('sensors:')))];
+  useEffect(() => {
+    if (!props.loadOptions) return;
+    for (const src of remote) {
+      props.loadOptions(src).then((opts) => setLoaded((l) => ({ ...l, [src]: opts })), (e: unknown) => {
+        setLoaded((l) => ({ ...l, [src]: [] }));
+        setLoadErrors((x) => ({ ...x, [src]: e instanceof Error ? e.message : String(e) }));
+      });
+    }
+  }, [remote.join('|')]);
+  const optionsOf = (f: SettingField): Option[] => {
+    if (!f.source) return f.options ?? [];
+    if (f.source.startsWith('sensors:')) {
+      const units = f.source.slice('sensors:'.length).toLowerCase();
+      return (props.sensorOptions ?? []).filter((o) => (o.units ?? '').toLowerCase() === units).map((o) => ({ value: o.id, label: o.label }));
+    }
+    return loaded[f.source] ?? [];
+  };
   const num = (e: Event) => {
     const n = Number((e.target as HTMLInputElement).value);
     return Number.isFinite(n) ? n : 0;
@@ -75,9 +101,26 @@ export function SettingsForm(props: Props) {
           onInput=${(e: Event) => set(f.key, num(e))} /><span class="suffix">seconds</span></span>`;
       case 'boolean':
         return html`<input data-key=${f.key} type="checkbox" class="switch" checked=${v === true} onChange=${(e: Event) => set(f.key, (e.target as HTMLInputElement).checked)} />`;
-      case 'select':
+      case 'select': {
+        const opts = optionsOf(f);
+        if (f.source && !opts.length) return html`<div class="field-hint">${loadErrors[f.source] ?? (loaded[f.source] ? 'Nothing to choose from yet.' : 'Loading…')}</div>`;
         return html`<select data-key=${f.key} value=${String(v ?? '')} onChange=${(e: Event) => set(f.key, (e.target as HTMLSelectElement).value)}>
-          ${(f.options ?? []).map((o) => html`<option value=${o.value} selected=${o.value === v}>${o.label}</option>`)}</select>`;
+          ${f.source && html`<option value="" selected=${!v} disabled>Choose…</option>`}
+          ${opts.map((o) => html`<option value=${o.value} selected=${o.value === v}>${o.label}</option>`)}</select>`;
+      }
+      case 'multi': {
+        const opts = optionsOf(f);
+        const chosen = Array.isArray(v) ? (v as unknown[]).map(String) : [];
+        if (!opts.length) return html`<div class="field-hint">${(f.source && loadErrors[f.source]) ?? (f.source && !f.source.startsWith('sensors:') && !loaded[f.source] ? 'Loading…' : 'Nothing to choose from yet.')}</div>`;
+        return html`<div class="multi">${opts.map((o) => html`<label class="multi-item">
+          <input type="checkbox" data-multi=${f.key} value=${o.value} checked=${chosen.includes(o.value)}
+            onChange=${(e: Event) => {
+              const on = (e.target as HTMLInputElement).checked;
+              set(f.key, opts.map((x) => x.value).filter((x) => (x === o.value ? on : chosen.includes(x))));
+            }} /><span>${o.label}</span></label>`)}</div>`;
+      }
+      case 'photos':
+        return null;   // drawn by the page, below
       case 'sensor':
         return html`<select data-key=${f.key} value=${String(v ?? '')} onChange=${(e: Event) => set(f.key, (e.target as HTMLSelectElement).value || null)}>
           <option value="">(none)</option>
@@ -99,6 +142,8 @@ export function SettingsForm(props: Props) {
     if (f.kind === 'location') {
       return html`<${LocationField} field=${f} value=${props.value[f.key] ?? f.default} set=${(x: unknown) => set(f.key, x)} geocode=${props.geocode} />`;
     }
+    if (f.kind === 'photos') return html`<div class="field"><span class="field-label">${f.label}</span>${props.renderPhotos?.(f) ?? null}</div>`;
+    if (f.kind === 'multi') return html`<div class="field"><span class="field-label">${f.label}</span>${control(f)}</div>`;
     if (f.kind === 'boolean') return html`<label class="field inline"><span class="field-label">${f.label}</span>${control(f)}</label>`;
     return html`<label class="field"><span class="field-label">${f.label}</span>${control(f)}</label>`;
   };

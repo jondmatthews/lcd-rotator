@@ -33,6 +33,7 @@ async function mount(prefs: Prefs, backgrounds: Backgrounds = { instrument: null
     patchBackground: async (theme: string, p: unknown) => { calls.push(['patch', theme, p]); return { config: state.config }; },
     deleteBackground: async (theme: string) => { calls.push(['delete', theme]); return { config: state.config }; },
     getTmdb: async () => ({ configured: true, hint: 'cdef' }),
+    getIntegrations: async () => ({ unifiHost: '192.168.0.1', unifiNetworkKey: null, unifiProtectKey: null, nasaKey: null }),
   } as unknown as Api;
   roots.push(root);
   render(html`<${Settings} apiImpl=${fake} pollMs=${60_000} />`, root as any);

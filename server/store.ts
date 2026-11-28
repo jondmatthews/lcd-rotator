@@ -38,6 +38,9 @@ export interface Store extends VideoStore, TrailerStore {
   setLiveCatalog(catalog: SensorInfo[]): void;
   /** true once the real LCD has reported a catalog */
   hasSavedCatalog(): boolean;
+  /** Server-only secrets (integration keys and hosts); never part of the display config. */
+  secret(name: string): string | null;
+  setSecret(name: string, value: string | null): void;
   close(): void;
 }
 
@@ -251,6 +254,11 @@ export function openStore(dbPath: string): Store {
       const next = validatePrefs({ ...getConfig().prefs, ...both, ...rest } as Prefs);
       tx(() => { putMeta.run('prefs', JSON.stringify(next)); bump(); });
       return getConfig();
+    },
+    secret: (name) => meta(`secret.${name}`) ?? null,
+    setSecret(name, value) {
+      if (value === null) db.prepare('DELETE FROM meta WHERE key = ?').run(`secret.${name}`);
+      else putMeta.run(`secret.${name}`, value);
     },
     close() { db.close(); },
   };

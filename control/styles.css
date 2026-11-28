@@ -127,7 +127,7 @@ main { max-width: var(--page); margin: 0 auto; padding: var(--s4) var(--s4) calc
 .pill.ok .dot { box-shadow: 0 0 0 3px rgba(76, 211, 155, 0.18); }
 
 /* ---------- Form controls ---------- */
-input[type=text], input[type=search], input[type=number], input[type=url], select {
+input[type=text], input[type=search], input[type=number], input[type=url], input[type=password], select {
   min-height: var(--tap); width: 100%; padding: 0 var(--s3);
   background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 10px; color: var(--text);
   font-size: var(--t-md); /* 16px: iOS doesn't zoom */
@@ -563,3 +563,22 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .np-progress .bar { flex: 1; }
 /* Menus open past the card edge (the rotation list, the video rows). */
 .slides-page .card.flush, .playlist-main .card.flush { overflow: visible; }
+
+/* Settings → Integrations (Plan 5) */
+.integ { display: grid; gap: var(--s4); }
+.integ-group { display: grid; gap: var(--s2); }
+.integ-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); }
+.integ-saved { color: var(--text-2); font-size: var(--t-sm); }
+.integ-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); font-size: var(--t-sm); }
+.integ-test.ok { color: var(--ok); }
+.integ-test.bad { color: var(--danger); }
+.multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px var(--s3); }
+.multi-item { display: flex; align-items: center; gap: 8px; font-size: var(--t-sm); padding: 4px 0; }
+.album { display: grid; gap: var(--s2); }
+.album-head { display: flex; align-items: center; gap: var(--s3); }
+.album-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.album-item { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--surface-3); }
+.album-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.album-del { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.65);
+  color: #fff; cursor: pointer; opacity: 0; line-height: 1; }
+.album-item:hover .album-del { opacity: 1; }

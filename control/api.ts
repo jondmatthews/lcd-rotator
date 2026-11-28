@@ -35,6 +35,9 @@ export interface VideosState {
 }
 export interface VideoSlideInfo { id: string; enabled: boolean; playlist: string; itemsPerVisit: number; durationSec: number }
 export interface TmdbKeyState { configured: boolean; hint: string | null }
+/** Keys show only their last 4 characters (null: none saved). */
+export interface Integrations { unifiHost: string; unifiNetworkKey: string | null; unifiProtectKey: string | null; nasaKey: string | null }
+export interface UnifiTest { network: { ok: boolean; text: string }; protect: { ok: boolean; text: string } }
 
 export class ApiError extends Error {
   status: number;
@@ -103,6 +106,11 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
       call<VideosState>('PUT', `/api/playlists/${encodeURIComponent(playlist)}/order`, { videoIds, expectedVersion }),
     /** Point a Video slide at this playlist (and turn it on), or add one (slideId null). */
     playOn: (playlist: string, slideId: string | null) => call<VideosState>('POST', `/api/playlists/${encodeURIComponent(playlist)}/play-on`, { slideId }),
+    /** A slide type's server part: GET/POST/DELETE /api/slides/<type><path> (an image Blob is sent as-is). */
+    slide: <T>(type: string, method: string, path: string, body?: unknown) => call<T>(method, `/api/slides/${encodeURIComponent(type)}${path}`, body),
+    getIntegrations: () => call<Integrations>('GET', '/api/integrations'),
+    putIntegrations: (p: Partial<Record<keyof Integrations, string | null>>) => call<Integrations>('PUT', '/api/integrations', p),
+    testUnifi: () => call<UnifiTest>('POST', '/api/integrations/unifi/test'),
     getTmdb: () => call<TmdbKeyState>('GET', '/api/tmdb'),
     putTmdb: (key: string) => call<TmdbKeyState>('PUT', '/api/tmdb', { key }),
     deleteTmdb: () => call<TmdbKeyState>('DELETE', '/api/tmdb'),

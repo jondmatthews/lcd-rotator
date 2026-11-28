@@ -8,6 +8,9 @@ import { createVideoJobs, type VideoJobs } from './video-jobs.ts';
 import { VideoError } from './video-tools.ts';
 import { handleYoutubePlaylists } from './http-youtube-playlists.ts';
 import { handleTrailers } from './http-trailers.ts';
+import { handleIntegrations, unifiHost } from './http-integrations.ts';
+import { createUnifi, testUnifi, type Unifi } from './unifi.ts';
+import { normalizePhoto as realNormalizePhoto } from './photos.ts';
 import { createTmdb, type Tmdb } from './tmdb.ts';
 import { createTrailerFeeds } from './trailer-feeds.ts';
 import { downloadVideo, listPlaylist, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion, type PlaylistListing } from './ytdlp.ts';
@@ -22,6 +25,7 @@ import { choicesFor } from '../shared/sensor-roles.ts';
 import { parseCommand, SENSOR_ROLES, type Prefs, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 
 const MAX_IMAGE = 15 * 1024 * 1024;
+const MAX_SLIDE_IMAGE = 30 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CONTROL_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
@@ -33,8 +37,18 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // Reads are open to any origin: the widget runs from a file:// page (Origin "null") on the PC. Writes are not:
 // only the control page this server serves (same origin) and non-browser tools (no Origin) may change things,
 // so a random website can't upload images, change settings or command the LCD.
-function cors(res: http.ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+// Private reads (camera snapshots, photos, the home network, integration settings) are not open to any origin:
+// only the widget (Origin "null"), the control page (same origin) and non-browser tools may read them.
+const PRIVATE = /^\/api\/(integrations|slides\/(unifi-camera|unifi-network|photo-frame))(\/|$)/;
+function cors(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const origin = req.headers.origin;
+  if (PRIVATE.test(new URL(req.url ?? '/', 'http://x').pathname)) {
+    const host = req.headers.host ?? '';
+    const own = origin === undefined || origin === 'null' || origin === `http://${host}` || origin === `https://${host}`;
+    if (!own) return;   // no CORS headers: another website can't read the answer
+    res.setHeader('Access-Control-Allow-Origin', origin ?? '*');
+    res.setHeader('Vary', 'Origin');
+  } else res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
@@ -51,12 +65,12 @@ function crossSiteWrite(req: http.IncomingMessage): boolean {
 
 function readBuffer(req: http.IncomingMessage, max: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
+    if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, `image too large (${Math.round(max / 1024 / 1024)} MB max)`)); req.resume(); return; }
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
+      if (size > max) { reject(new HttpError(413, `image too large (${Math.round(max / 1024 / 1024)} MB max)`)); req.resume(); return; }
       chunks.push(c);
     });
     req.on('end', () => { if (size <= max) resolve(Buffer.concat(chunks)); });
@@ -94,6 +108,10 @@ export interface ServerOpts {
   jobs?: VideoJobs;
   /** TMDB for trailer feeds (default: the real API at config.tmdbUrl). */
   tmdb?: Tmdb;
+  /** The UniFi console (tests inject a fake; default: HTTPS to Settings' host). */
+  unifi?: Unifi;
+  /** photo normaliser for slide parts (tests inject a fake; default: ffmpeg) */
+  normalizePhoto?: (b: Buffer) => Promise<Buffer>;
   /** install the latest yt-dlp into DATA_DIR/bin (tests inject a fake) */
   updateYtdlp?: () => Promise<string>;
   /** read a YouTube playlist's videos (tests inject a fake; default: yt-dlp) */
@@ -127,6 +145,10 @@ export function createServer(opts: ServerOpts): http.Server {
   };
   const tmdb = opts.tmdb ?? createTmdb({ baseUrl: config.tmdbUrl, fetch: fetchImpl });
   const feeds = createTrailerFeeds({ store, jobs, tmdb });
+  const unifi = opts.unifi ?? createUnifi({
+    host: () => unifiHost(store),
+    key: (app) => store.secret(app === 'network' ? 'unifiNetworkKey' : 'unifiProtectKey'),
+  });
   const trailerDeps = { store, tmdb, feeds };
   const playlistImportDeps = {
     store, jobs, hub,
@@ -216,6 +238,7 @@ export function createServer(opts: ServerOpts): http.Server {
       return sendBackgroundFile(res, name);
     }
     if (await handleTrailers(req, res, url, trailerDeps)) return;
+    if (await handleIntegrations(req, res, url, { store, testUnifi: () => testUnifi(unifi) })) return;
     if (await handleYoutubePlaylists(req, res, url, playlistImportDeps)) return;
     if (await handleVideos(req, res, url, videoDeps)) return;
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
@@ -223,7 +246,14 @@ export function createServer(opts: ServerOpts): http.Server {
       const part = slideServers.get(slideMatch[1]!);
       if (!part) throw new HttpError(404, `no server part for slide type "${slideMatch[1]}"`);
       const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && Number(req.headers['content-length'] ?? 0) > 0;
-      const out = await part.handle({ method: req.method ?? 'GET', path: slideMatch[2] ?? '/', query: url.searchParams, body: hasBody ? await readJson(req) : undefined });
+      const isImage = /^image\//.test(String(req.headers['content-type'] ?? ''));
+      const body = !hasBody ? undefined : isImage ? await readBuffer(req, MAX_SLIDE_IMAGE) : await readJson(req);
+      const out = await part.handle({ method: req.method ?? 'GET', path: slideMatch[2] ?? '/', query: url.searchParams, body });
+      if (out.bytes) {
+        res.writeHead(out.status, { 'Content-Type': out.contentType ?? 'application/octet-stream', 'Content-Length': out.bytes.length,
+          'Cache-Control': out.cacheSeconds ? `public, max-age=${out.cacheSeconds}` : 'no-store' });
+        return void res.end(out.bytes);
+      }
       return sendJson(res, out.status, out.body);
     }
 
@@ -336,7 +366,7 @@ export function createServer(opts: ServerOpts): http.Server {
   }
 
   const server = http.createServer((req, res) => {
-    cors(res);
+    cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
     if (crossSiteWrite(req)) { sendJson(res, 403, { error: 'changes are only accepted from this server\'s own control page' }); req.resume(); return; }
     route(req, res).catch((e: unknown) => {
@@ -353,6 +383,22 @@ export function createServer(opts: ServerOpts): http.Server {
     feeds.start();
     server.on('close', () => { feeds.close(); jobs.close(); });
   }
+  // Slide server parts start with what they need from the server, and stop with it.
+  for (const part of slideServers.values()) {
+    try {
+      part.init?.({
+        dataDir: config.dataDir, now: () => Date.now(), fetch: fetchImpl,
+        secret: (name) => store.secret(name),
+        sensorValues: () => hub.sensorValues(),
+        sensorMap: () => store.getSensorState().map,
+        slideIds: () => store.getConfig().slides.map((s) => s.id),
+        normalizePhoto: opts.normalizePhoto ?? ((b: Buffer) => realNormalizePhoto(b, { ffmpegPath: config.ffmpegPath })),
+        unifi,
+        log: (msg) => console.log(`[${part.type}] ${msg}`),
+      });
+    } catch (e) { console.error(`slide server part "${part.type}" failed to start`, e); }
+  }
+  server.on('close', () => { for (const part of slideServers.values()) { try { part.close?.(); } catch { /* stopping anyway */ } } });
   server.on('upgrade', (req, socket, head) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();
