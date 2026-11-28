@@ -477,3 +477,4 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .trailer-feed > .btn { justify-self: start; }
 .trailer-summary { font-size: var(--t-sm); color: var(--text-2); }
 .trailer-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.trailer-feed input:disabled { opacity: 0.4; }
