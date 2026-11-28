@@ -9,6 +9,7 @@ import { ConfirmDialog, Empty, Notice, explain } from '../ui.ts';
 import { formatTime } from '../time.ts';
 import { VideoEdit } from '../VideoEdit.ts';
 import { YoutubeImportDialog } from '../YoutubeImport.ts';
+import { TrailerFeedPanel } from '../Trailers.ts';
 import type { VideoInfo } from '../../shared/videos.ts';
 import { parsePlaylistLink, type YtImportResult } from '../../shared/youtube.ts';
 
@@ -206,7 +207,10 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
             <button type="button" class="btn sm ghost" onClick=${() => setNaming({ mode: 'rename', value: current?.name ?? '' })}>Rename</button>
             ${playlist !== 'main' && html`<button type="button" class="btn sm ghost danger" onClick=${() => setPendingPlaylistDelete(true)}>Delete playlist</button>`}`}
       </div>
-      ${data && !videos.length && html`<${Empty} title="No videos yet">Upload a clip or paste a YouTube link. Then add a Video slide on the Slides page.<//>`}
+      ${data && html`<${TrailerFeedPanel} key=${data.playlist} api=${api} playlistId=${data.playlist} feed=${data.trailers ?? null}
+        tmdbConfigured=${data.tmdbConfigured ?? false} now=${Date.now()} onChanged=${() => list.reload()} />`}
+      ${data && !videos.length && data.trailers && html`<${Empty} title="Trailers on the way">They appear here as they download and convert.<//>`}
+      ${data && !videos.length && !data.trailers && html`<${Empty} title="No videos yet">Upload a clip or paste a YouTube link. Then add a Video slide on the Slides page.<//>`}
       <div class="rows">
         ${videos.map((v, i) => {
           const working = WORKING.has(v.status);

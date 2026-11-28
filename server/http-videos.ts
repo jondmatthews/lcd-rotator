@@ -88,6 +88,7 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     playlist, playlists: store.listPlaylists(),
     videos: store.listVideos(playlist), playlistVersion: store.playlistVersion(), active: jobs.active(),
     disk: { videosBytes: dirBytes(dirs.media), sourcesBytes: dirBytes(dirs.sources) }, ytdlp: await d.ytdlpInfo(),
+    trailers: store.getTrailerFeed(playlist), tmdbConfigured: store.tmdbKey() !== null,
   });
 
   if (p === '/api/videos') {
@@ -166,10 +167,13 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
       sendJson(res, 200, { video: store.getVideo(id) ?? video });
       return true;
     }
-    case 'DELETE ':
+    case 'DELETE ': {
+      const trailer = store.videoMovie(id);   // a feed trailer deleted by hand: that movie never comes back
+      if (trailer) store.banMovie(trailer.playlistId, trailer.movieId);
       jobs.remove(id);
       sendJson(res, 200, { ok: true });
       return true;
+    }
     case 'POST /cancel':
       jobs.cancel(id);
       sendJson(res, 200, { video: store.getVideo(id) });

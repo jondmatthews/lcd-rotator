@@ -8,6 +8,7 @@ import {
 import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
 import { DEFAULT_THEME, isTheme, THEMES, type Theme } from '../shared/themes.ts';
 import { videoMethods, videoTables, type VideoStore } from './store-videos.ts';
+import { trailerMethods, trailerTables, type TrailerStore } from './store-trailers.ts';
 
 export class StoreError extends Error {}
 /** A save based on an older config version (someone else saved in between). */
@@ -18,7 +19,7 @@ export class StoreMissing extends StoreError {}
 /** map = what the LCD uses (effective); chosen = Jon's explicit picks (null = use the recommendation). */
 export interface SensorState { map: SensorMap; chosen: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
 
-export interface Store extends VideoStore {
+export interface Store extends VideoStore, TrailerStore {
   getConfig(): DisplayConfig;
   setSlides(slides: SlideInstance[], expectedVersion?: number): DisplayConfig;
   patchPrefs(p: Partial<Prefs>): DisplayConfig;
@@ -118,6 +119,7 @@ export function openStore(dbPath: string): Store {
     });
   }
   videoTables(db);   // v2 -> v3: videos and playlists (new tables only)
+  trailerTables(db);   // Plan 3e: trailer feeds (new tables, one new videos column)
   // v1 -> v2: sensor roles, hidden devices and the last catalog. Slides and prefs are untouched.
   if (meta('schema') !== SCHEMA_VERSION) {
     tx(() => {
@@ -130,6 +132,10 @@ export function openStore(dbPath: string): Store {
   if (meta('slidesVersion') === undefined) putMeta.run('slidesVersion', meta('version') ?? '1');
   const videos = videoMethods(db, {
     tx, bump, meta, putMeta: (k, v) => { putMeta.run(k, v); }, errors: { StoreError, StoreConflict, StoreMissing },
+  });
+  const trailers = trailerMethods(db, {
+    meta, putMeta: (k, v) => { putMeta.run(k, v); }, deleteMeta: (k) => { db.prepare('DELETE FROM meta WHERE key = ?').run(k); },
+    missing: (m) => new StoreMissing(m),
   });
   let liveCatalog: SensorInfo[] | null = null;   // in-memory only; see setLiveCatalog
   const json = <T>(key: string, fallback: T): T => {
@@ -161,6 +167,16 @@ export function openStore(dbPath: string): Store {
 
   return {
     ...videos,
+    ...trailers,
+    deletePlaylist(id) {
+      const ids = videos.deletePlaylist(id);
+      trailers.forgetTrailerPlaylist(id);
+      return ids;
+    },
+    moveVideo(videoId, playlistId) {
+      videos.moveVideo(videoId, playlistId);
+      trailers.untagTrailer(videoId);   // a moved trailer is an ordinary video in its new playlist
+    },
     getConfig,
     setSlides(slides, expectedVersion) {
       const valid = validateSlides(slides);

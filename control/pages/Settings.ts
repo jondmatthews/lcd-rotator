@@ -5,6 +5,7 @@ import { usePoll } from '../hooks.ts';
 import { Icon } from '../icons.ts';
 import { formatClock } from '../format.ts';
 import { Notice, explain } from '../ui.ts';
+import { TmdbKeyCard } from '../Trailers.ts';
 import type { Prefs } from '../../shared/protocol.ts';
 
 function useMinute(): Date {
@@ -54,6 +55,8 @@ export function Settings(props: { apiImpl?: Api; pollMs?: number }) {
         </div>
       </div>
     </section>
+
+    <${TmdbKeyCard} api=${api} />
 
     <section class="card widget-card" aria-label="iCUE widget">
       <span class="eyebrow">iCUE widget</span>
