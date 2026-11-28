@@ -8,6 +8,7 @@ import { captureGlobalErrors, createLogger } from './log.ts';
 import { collectChanged, mockSensorSource, pluginSensorSource, serverSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
 import { Stage } from './stage.ts';
 import { shouldReload } from './reload-policy.ts';
+import { createMemoryWatch } from './memory-watch.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
 import { registry } from './slides.generated.ts';
 import type { SlideContext } from './slide-api.ts';
@@ -136,8 +137,10 @@ function sendStatus(): void {
 }
 
 let skipTimer: number | undefined;
+const memoryWatch = createMemoryWatch({ storage: localStorage, now: () => Date.now(), log });   // checked by startDisplay only
 rotation = new Rotation(sched, (id) => {
   window.clearTimeout(skipTimer);
+  if (memoryWatch.reloadDue()) { log.warn('reloading: memory too high'); location.reload(); return; }   // between slides
   if (stage.show(id)) {
     window.__rotatorReady = true;   // the loader caches this bundle as last-known-good only after this
   } else if (!stage.allFailed()) {
@@ -303,8 +306,8 @@ function startDisplay(): void {
     if (Object.keys(values).length) send({ t: 'sensorValues', values });
   }, SENSOR_VALUES_EVERY_MS);
   window.setInterval(() => {
-    const mem = (performance as Performance & { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
-    if (mem) log.info('memory', { used: mem.usedJSHeapSize, total: mem.totalJSHeapSize });
+    const mem = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+    if (mem) memoryWatch.check(mem.usedJSHeapSize);
   }, MEMORY_EVERY_MS);
 }
 
