@@ -8,6 +8,7 @@ import { createVideoJobs, type VideoJobs } from './video-jobs.ts';
 import { VideoError } from './video-tools.ts';
 import { handleYoutubePlaylists } from './http-youtube-playlists.ts';
 import { handleTrailers } from './http-trailers.ts';
+import { handleIntegrations } from './http-integrations.ts';
 import { createTmdb, type Tmdb } from './tmdb.ts';
 import { createTrailerFeeds } from './trailer-feeds.ts';
 import { downloadVideo, listPlaylist, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion, type PlaylistListing } from './ytdlp.ts';
@@ -22,6 +23,7 @@ import { choicesFor } from '../shared/sensor-roles.ts';
 import { parseCommand, SENSOR_ROLES, type Prefs, type SensorMap, type SlideInstance } from '../shared/protocol.ts';
 
 const MAX_IMAGE = 15 * 1024 * 1024;
+const MAX_SLIDE_IMAGE = 30 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const CONTROL_TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',
@@ -51,12 +53,12 @@ function crossSiteWrite(req: http.IncomingMessage): boolean {
 
 function readBuffer(req: http.IncomingMessage, max: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
+    if (Number(req.headers['content-length'] ?? 0) > max) { reject(new HttpError(413, `image too large (${Math.round(max / 1024 / 1024)} MB max)`)); req.resume(); return; }
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > max) { reject(new HttpError(413, 'image too large (15 MB max)')); req.resume(); return; }
+      if (size > max) { reject(new HttpError(413, `image too large (${Math.round(max / 1024 / 1024)} MB max)`)); req.resume(); return; }
       chunks.push(c);
     });
     req.on('end', () => { if (size <= max) resolve(Buffer.concat(chunks)); });
@@ -216,6 +218,7 @@ export function createServer(opts: ServerOpts): http.Server {
       return sendBackgroundFile(res, name);
     }
     if (await handleTrailers(req, res, url, trailerDeps)) return;
+    if (await handleIntegrations(req, res, url, { store })) return;
     if (await handleYoutubePlaylists(req, res, url, playlistImportDeps)) return;
     if (await handleVideos(req, res, url, videoDeps)) return;
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
@@ -223,7 +226,14 @@ export function createServer(opts: ServerOpts): http.Server {
       const part = slideServers.get(slideMatch[1]!);
       if (!part) throw new HttpError(404, `no server part for slide type "${slideMatch[1]}"`);
       const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && Number(req.headers['content-length'] ?? 0) > 0;
-      const out = await part.handle({ method: req.method ?? 'GET', path: slideMatch[2] ?? '/', query: url.searchParams, body: hasBody ? await readJson(req) : undefined });
+      const isImage = /^image\//.test(String(req.headers['content-type'] ?? ''));
+      const body = !hasBody ? undefined : isImage ? await readBuffer(req, MAX_SLIDE_IMAGE) : await readJson(req);
+      const out = await part.handle({ method: req.method ?? 'GET', path: slideMatch[2] ?? '/', query: url.searchParams, body });
+      if (out.bytes) {
+        res.writeHead(out.status, { 'Content-Type': out.contentType ?? 'application/octet-stream', 'Content-Length': out.bytes.length,
+          'Cache-Control': out.cacheSeconds ? `public, max-age=${out.cacheSeconds}` : 'no-store' });
+        return void res.end(out.bytes);
+      }
       return sendJson(res, out.status, out.body);
     }
 
@@ -353,6 +363,20 @@ export function createServer(opts: ServerOpts): http.Server {
     feeds.start();
     server.on('close', () => { feeds.close(); jobs.close(); });
   }
+  // Slide server parts start with what they need from the server, and stop with it.
+  for (const part of slideServers.values()) {
+    try {
+      part.init?.({
+        dataDir: config.dataDir, now: () => Date.now(), fetch: fetchImpl,
+        secret: (name) => store.secret(name),
+        sensorValues: () => hub.sensorValues(),
+        sensorMap: () => store.getSensorState().map,
+        normalizeImage,
+        log: (msg) => console.log(`[${part.type}] ${msg}`),
+      });
+    } catch (e) { console.error(`slide server part "${part.type}" failed to start`, e); }
+  }
+  server.on('close', () => { for (const part of slideServers.values()) { try { part.close?.(); } catch { /* stopping anyway */ } } });
   server.on('upgrade', (req, socket, head) => {
     if (new URL(req.url ?? '/', 'http://x').pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();
