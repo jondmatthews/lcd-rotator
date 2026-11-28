@@ -1,9 +1,10 @@
-// Weather radar: the NWS NEXRAD base-reflectivity mosaic (N0Q, US only) from the Iowa Environmental Mesonet, over a
-// CARTO base map (OpenStreetMap data). The display assembles map tiles; this part lists the radar frames and serves
+// Weather radar: the NWS NEXRAD base-reflectivity mosaic (N0Q, US only) from the Iowa Environmental Mesonet, over
+// OpenStreetMap's standard tiles (no key; the display darkens them for dark themes). The display assembles map tiles; this part lists the radar frames and serves
 // only the tiles it can build itself from validated numbers (never an open proxy):
 //   GET /frames                          the last hour's radar times (cached 2 min; stale copy if IEM is down)
 //   GET /radar/<YYYYMMDDHHMM>/<z>/<x>/<y>.png   one radar tile (immutable per time: kept in memory)
-//   GET /base/<dark|light>/<z>/<x>/<y>.png      one base-map tile (kept on disk; maps hardly change)
+//   GET /base/<z>/<x>/<y>.png                   one base-map tile (kept on disk, fetched again after a week, as
+//                                               OpenStreetMap's tile policy asks; the old copy if that fails)
 // Upstream is asked only when the display asks, once per tile, with requests that arrive together sharing a fetch.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,9 @@ const FRAMES_TTL_MS = 2 * 60_000;
 const FRAMES = 12;
 const ZOOMS = new Set([9, 10, 11]);
 const RADAR_CACHE_MAX = 600;
-const TILE_RE = /^\/(radar|base)\/([^/]+)\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const RADAR_RE = /^\/radar\/(\d{12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const BASE_RE = /^\/base\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const BASE_MAX_AGE_MS = 7 * 86_400_000;
 
 type Tile = { body: Buffer; contentType: string };
 
@@ -71,14 +74,20 @@ export function createRadarServer(o: { fetchImpl?: typeof fetch; now?: () => num
     return tile;
   }
 
-  async function baseTile(style: 'dark' | 'light', z: number, x: number, y: number): Promise<Tile> {
-    const file = dir ? path.join(dir, 'base', style, String(z), String(x), `${y}.png`) : null;
+  async function baseTile(z: number, x: number, y: number): Promise<Tile> {
+    const file = dir ? path.join(dir, 'base', String(z), String(x), `${y}.png`) : null;
+    let old: Tile | null = null;
     if (file) {
-      try { return { body: await fs.promises.readFile(file), contentType: 'image/png' }; } catch { /* not cached yet */ }
+      try {
+        const st = await fs.promises.stat(file);
+        old = { body: await fs.promises.readFile(file), contentType: 'image/png' };
+        if (now() - st.mtimeMs < BASE_MAX_AGE_MS) return old;
+      } catch { /* not cached yet */ }
     }
-    return shared(`b:${style}/${z}/${x}/${y}`, async () => {
-      const sub = 'abcd'[(x + y) % 4];
-      const tile = await fetchTile(`https://${sub}.basemaps.cartocdn.com/${style}_all/${z}/${x}/${y}.png`);
+    return shared(`b:${z}/${x}/${y}`, async () => {
+      let tile: Tile;
+      try { tile = await fetchTile(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`); }
+      catch (e) { if (old) return old; throw e; }
       if (file) {
         await fs.promises.mkdir(path.dirname(file), { recursive: true });
         const tmp = `${file}.${process.pid}.tmp`;
@@ -102,20 +111,17 @@ export function createRadarServer(o: { fetchImpl?: typeof fetch; now?: () => num
         try { return { status: 200, body: await listFrames() }; }
         catch (e) { return { status: 502, body: { error: `radar unavailable: ${e instanceof Error ? e.message : String(e)}` } }; }
       }
-      const m = TILE_RE.exec(req.path);
-      if (!m) return { status: 404, body: { error: 'not found' } };
-      const [, kind, which, zs, xs, ys] = m;
-      const z = Number(zs); const x = Number(xs); const y = Number(ys);
-      if (!ZOOMS.has(z) || x >= 2 ** z || y >= 2 ** z) return { status: 404, body: { error: 'not found' } };
+      const r = RADAR_RE.exec(req.path);
+      const b = r ? null : BASE_RE.exec(req.path);
+      const [z, x, y] = (r ? r.slice(2) : b ? b.slice(1) : []).map(Number);
+      if (z === undefined || x === undefined || y === undefined || !ZOOMS.has(z) || x >= 2 ** z || y >= 2 ** z) return { status: 404, body: { error: 'not found' } };
       try {
-        if (kind === 'radar') {
-          if (!/^\d{12}$/.test(which!)) return { status: 404, body: { error: 'not found' } };
-          const t = await radarTile(which!, z, x, y);
+        if (r) {
+          const t = await radarTile(r[1]!, z, x, y);
           return { status: 200, bytes: t.body, contentType: t.contentType, cacheSeconds: 86_400 };
         }
-        if (which !== 'dark' && which !== 'light') return { status: 404, body: { error: 'not found' } };
-        const t = await baseTile(which, z, x, y);
-        return { status: 200, bytes: t.body, contentType: t.contentType, cacheSeconds: 30 * 86_400 };
+        const t = await baseTile(z, x, y);
+        return { status: 200, bytes: t.body, contentType: t.contentType, cacheSeconds: 7 * 86_400 };
       } catch (e) {
         return { status: 502, body: { error: `tile unavailable: ${e instanceof Error ? e.message : String(e)}` } };
       }

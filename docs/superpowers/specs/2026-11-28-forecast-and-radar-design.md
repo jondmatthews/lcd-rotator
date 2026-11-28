@@ -46,3 +46,11 @@ radar loop that answers "is rain about to hit the house, and which way is it mov
 ## Left to the builder
 
 Tile maths, exact zooms per setting, colours/opacity of the radar layer, frame timing, cache sizes.
+
+## Changes while building (2026-11-28)
+
+- **Base map is OpenStreetMap, not CARTO.** CARTO's tiles now come back watermarked "API KEY REQUIRED". OSM's
+  standard tiles need no key; the server keeps each on disk and fetches it again after a week (OSM's tile policy),
+  serving the old copy if that fails. OSM only comes light, so the display darkens it with a CSS filter on dark
+  themes (and calms it a little on light ones). Credit: "Radar: NWS via IEM · Map © OpenStreetMap contributors".
+- **Zooms are about 50 / 100 / 200 miles** (map zoom 11 / 10 / 9); 300 miles falls between two zoom levels.

@@ -68,25 +68,30 @@ test('radar tiles: IEM\'s timestamped N0Q tile, kept in memory, one fetch for re
   assert.equal(s.calls[0]!.url.href, 'https://mesonet.agron.iastate.edu/c/tile.py/1.0.0/ridge::USCOMP-N0Q-202611281840/11/467/843.png');
 });
 
-test('base map tiles: CARTO dark or light, saved on disk and served from there next time', async () => {
+test('base map tiles: OpenStreetMap, saved on disk and served from there for a week', async () => {
   const s = setup();
-  const r = await s.get('/base/dark/11/467/843.png');
+  const r = await s.get('/base/11/467/843.png');
   assert.equal(r.status, 200);
   assert.deepEqual(r.bytes, PNG);
-  assert.match(s.calls[0]!.url.href, /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\/dark_all\/11\/467\/843\.png$/);
-  assert.ok(fs.existsSync(path.join(s.dir, 'base', 'dark', '11', '467', '843.png')));
-  const again = await s.get('/base/dark/11/467/843.png');
-  assert.deepEqual(again.bytes, PNG);
+  assert.equal(s.calls[0]!.url.href, 'https://tile.openstreetmap.org/11/467/843.png');
+  assert.match(s.calls[0]!.ua ?? '', /^lcd-rotator\//);
+  const file = path.join(s.dir, 'base', '11', '467', '843.png');
+  assert.ok(fs.existsSync(file));
+  assert.deepEqual((await s.get('/base/11/467/843.png')).bytes, PNG);
   assert.equal(s.calls.length, 1);
-  await s.get('/base/light/11/467/843.png');
-  assert.match(s.calls[1]!.url.href, /light_all\/11\/467\/843\.png$/);
+  // a week on, it's fetched again (OpenStreetMap's tile policy); if that fails the old copy is served
+  const weekAgo = (Date.parse('2026-11-28T18:42:00Z') - 8 * 86_400_000) / 1000;
+  fs.utimesSync(file, weekAgo, weekAgo);
+  s.setFail(true);
+  assert.deepEqual((await s.get('/base/11/467/843.png')).bytes, PNG);
+  assert.equal(s.calls.length, 2);
 });
 
 test('only tiles it knows how to build: anything else is 404, never fetched', async () => {
   const s = setup();
   for (const p of ['/radar/2026112818/11/1/1.png', '/radar/202611281840/12/1/1.png', '/radar/202611281840/8/1/1.png',
-    '/radar/202611281840/11/2048/1.png', '/radar/202611281840/11/1/-1.png', '/base/neon/11/1/1.png', '/base/dark/11/1/1.jpg',
-    '/base/dark/../../etc/1.png', '/other', '/radar/202611281840/11/1/1.png/x']) {
+    '/radar/202611281840/11/2048/1.png', '/radar/202611281840/11/1/-1.png', '/base/dark/11/1/1.png', '/base/11/1/1.jpg',
+    '/base/../../etc/1.png', '/base/8/1/1.png', '/other', '/radar/202611281840/11/1/1.png/x']) {
     assert.equal((await s.get(p)).status, 404, p);
   }
   assert.equal(s.calls.length, 0);
@@ -94,8 +99,8 @@ test('only tiles it knows how to build: anything else is 404, never fetched', as
 
 test('an upstream failure or a non-image is a 502, and nothing is cached', async () => {
   const s = setup({ notImage: true });
-  assert.equal((await s.get('/base/dark/11/467/843.png')).status, 502);
-  assert.ok(!fs.existsSync(path.join(s.dir, 'base', 'dark', '11', '467', '843.png')));
+  assert.equal((await s.get('/base/11/467/843.png')).status, 502);
+  assert.ok(!fs.existsSync(path.join(s.dir, 'base', '11', '467', '843.png')));
   assert.equal((await s.get('/radar/202611281840/11/467/843.png')).status, 502);
   const f = setup({ fail: true });
   assert.equal((await f.get('/radar/202611281840/11/467/843.png')).status, 502);

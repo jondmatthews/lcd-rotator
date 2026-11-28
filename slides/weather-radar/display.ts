@@ -2,13 +2,15 @@ import type { SlideModule } from '../../display/slide-api.ts';
 import { toLocation } from '../../shared/protocol.ts';
 import { themeTone } from '../../shared/themes.ts';
 
-// Weather radar: a map around the Settings weather location (CARTO tiles, dark or light with the theme) under the
+// Weather radar: a map around the Settings weather location (OpenStreetMap, darkened for dark themes) under the
 // NWS radar mosaic, looping through the last hour (newest held longer). The display assembles the tiles; every
 // tile comes through the slide's server part. A preview shows the newest frame only, still.
 const CSS = `
 .wr { position: absolute; inset: 0; overflow: hidden; background: var(--bg); font-family: var(--font); }
 .wr-map, .wr-base, .wr-frames, .wr-frame { position: absolute; inset: 0; }
 .wr img { position: absolute; width: 256px; height: 256px; }
+.wr[data-tone="dark"] .wr-base { filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9) saturate(0.4); }   /* a dark map from OSM's light one */
+.wr[data-tone="light"] .wr-base { filter: saturate(0.5); }   /* calmer, so the radar colours stand out */
 .wr-frame { opacity: 0; }
 .wr-frame.on { opacity: 0.8; }
 .wr[data-offline] .wr-frames { filter: grayscale(0.6); opacity: 0.5; }
@@ -84,7 +86,7 @@ const weatherRadar: SlideModule = {
         <div class="wr-map"><div class="wr-base"></div><div class="wr-frames"></div><div class="wr-dot"></div></div>
         <div class="wr-chip wr-time"></div><div class="wr-chip wr-place"></div>
         <div class="wr-chip wr-offline" hidden>Radar offline</div>
-        <div class="wr-chip wr-credit">Radar NWS · IEM — © OpenStreetMap © CARTO</div>
+        <div class="wr-chip wr-credit">Radar: NWS via IEM · Map © OpenStreetMap contributors</div>
       </div><div class="wr-empty" hidden></div>`;
     const box = root.querySelector('.wr') as HTMLElement;
     const base = root.querySelector('.wr-base') as HTMLElement;
@@ -106,8 +108,8 @@ const weatherRadar: SlideModule = {
       box.hidden = false;
       empty.hidden = true;
       (root.querySelector('.wr-place') as HTMLElement).textContent = place.name;
-      const style = themeTone(prefs.theme) === 'light' ? 'light' : 'dark';
-      base.innerHTML = imgs((x, y) => ctx.apiUrl(`/base/${style}/${zoom()}/${x}/${y}.png`));
+      box.dataset.tone = themeTone(prefs.theme);
+      base.innerHTML = imgs((x, y) => ctx.apiUrl(`/base/${zoom()}/${x}/${y}.png`));
       layers.innerHTML = '';
       syncLayers();
     };
@@ -165,9 +167,10 @@ const weatherRadar: SlideModule = {
       },
       hide() { shown = false; win.clearTimeout(step); win.clearInterval(refresh); },
       update(s, p) {
-        const before = JSON.stringify([settings.zoom, prefs.location, themeTone(prefs.theme)]);
+        const before = JSON.stringify([settings.zoom, prefs.location]);
         settings = s; prefs = p;
-        if (JSON.stringify([s.zoom, p.location, themeTone(p.theme)]) !== before) { drawMap(); if (shown) void load(); }
+        box.dataset.tone = themeTone(p.theme);   // a theme change only refilters the map
+        if (JSON.stringify([s.zoom, p.location]) !== before) { drawMap(); if (shown) void load(); }
         else { showFrame(looping() ? at : layers.children.length - 1); tick(); }
       },
       destroy() { shown = false; win.clearTimeout(step); win.clearInterval(refresh); },

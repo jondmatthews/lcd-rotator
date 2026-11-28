@@ -39,13 +39,17 @@ async function mount(o: { settings?: Record<string, unknown>; theme?: string; lo
 }
 const srcs = (root: HTMLElement, sel: string) => [...root.querySelectorAll(`${sel} img`)].map((i) => i.getAttribute('src')!);
 
-test('base map: dark tiles on a dark theme at the close zoom; light tiles on Daylight; wider zoom', async () => {
+test('base map: close zoom tiles, darkened on a dark theme; plain on Daylight; wider zoom', async () => {
   const a = await mount();
-  try { assert.ok(srcs(a.root, '.wr-base').length > 0 && srcs(a.root, '.wr-base').every((s) => s.startsWith('http://srv/api/slides/weather-radar/base/dark/11/'))); }
-  finally { a.m.destroy(); await a.win.happyDOM.close(); }
+  try {
+    assert.ok(srcs(a.root, '.wr-base').length > 0 && srcs(a.root, '.wr-base').every((s) => s.startsWith('http://srv/api/slides/weather-radar/base/11/')));
+    assert.equal((a.root.querySelector('.wr') as HTMLElement).dataset.tone, 'dark');
+  } finally { a.m.destroy(); await a.win.happyDOM.close(); }
   const b = await mount({ theme: 'daylight', settings: { zoom: 'wider' } });
-  try { assert.ok(srcs(b.root, '.wr-base').every((s) => s.includes('/base/light/10/'))); }
-  finally { b.m.destroy(); await b.win.happyDOM.close(); }
+  try {
+    assert.ok(srcs(b.root, '.wr-base').every((s) => s.includes('/base/10/')));
+    assert.equal((b.root.querySelector('.wr') as HTMLElement).dataset.tone, 'light');
+  } finally { b.m.destroy(); await b.win.happyDOM.close(); }
 });
 
 test('one radar layer per frame; with the loop off only the newest shows', async () => {
