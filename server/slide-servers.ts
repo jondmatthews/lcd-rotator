@@ -1,6 +1,7 @@
 // Optional server half of a slide type (slides/<type>/server.ts). It fetches and caches outside
 // data so the display never talks to other domains. Requests arrive at /api/slides/<type>/<path>.
 import type { SensorMap } from '../shared/protocol.ts';
+import type { Unifi } from './unifi.ts';
 
 /** A request; `body` is parsed JSON, or a Buffer when an image was sent (Content-Type image/*). */
 export interface SlideRequest { method: string; path: string; query: URLSearchParams; body: unknown }
@@ -21,6 +22,8 @@ export interface SlidePartContext {
   sensorMap(): SensorMap;
   /** Normalise an uploaded image to a JPEG (ffmpeg), like theme backgrounds. */
   normalizeImage(b: Buffer): Promise<Buffer>;
+  /** Jon's UniFi console (Settings → Integrations). */
+  unifi: Unifi;
   log(msg: string): void;
 }
 

@@ -8,7 +8,8 @@ import { createVideoJobs, type VideoJobs } from './video-jobs.ts';
 import { VideoError } from './video-tools.ts';
 import { handleYoutubePlaylists } from './http-youtube-playlists.ts';
 import { handleTrailers } from './http-trailers.ts';
-import { handleIntegrations } from './http-integrations.ts';
+import { handleIntegrations, unifiHost } from './http-integrations.ts';
+import { createUnifi, testUnifi, type Unifi } from './unifi.ts';
 import { createTmdb, type Tmdb } from './tmdb.ts';
 import { createTrailerFeeds } from './trailer-feeds.ts';
 import { downloadVideo, listPlaylist, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion, type PlaylistListing } from './ytdlp.ts';
@@ -96,6 +97,8 @@ export interface ServerOpts {
   jobs?: VideoJobs;
   /** TMDB for trailer feeds (default: the real API at config.tmdbUrl). */
   tmdb?: Tmdb;
+  /** The UniFi console (tests inject a fake; default: HTTPS to Settings' host). */
+  unifi?: Unifi;
   /** install the latest yt-dlp into DATA_DIR/bin (tests inject a fake) */
   updateYtdlp?: () => Promise<string>;
   /** read a YouTube playlist's videos (tests inject a fake; default: yt-dlp) */
@@ -129,6 +132,10 @@ export function createServer(opts: ServerOpts): http.Server {
   };
   const tmdb = opts.tmdb ?? createTmdb({ baseUrl: config.tmdbUrl, fetch: fetchImpl });
   const feeds = createTrailerFeeds({ store, jobs, tmdb });
+  const unifi = opts.unifi ?? createUnifi({
+    host: () => unifiHost(store),
+    key: (app) => store.secret(app === 'network' ? 'unifiNetworkKey' : 'unifiProtectKey'),
+  });
   const trailerDeps = { store, tmdb, feeds };
   const playlistImportDeps = {
     store, jobs, hub,
@@ -218,7 +225,7 @@ export function createServer(opts: ServerOpts): http.Server {
       return sendBackgroundFile(res, name);
     }
     if (await handleTrailers(req, res, url, trailerDeps)) return;
-    if (await handleIntegrations(req, res, url, { store })) return;
+    if (await handleIntegrations(req, res, url, { store, testUnifi: () => testUnifi(unifi) })) return;
     if (await handleYoutubePlaylists(req, res, url, playlistImportDeps)) return;
     if (await handleVideos(req, res, url, videoDeps)) return;
     const slideMatch = /^\/api\/slides\/([a-z0-9-]+)(\/.*)?$/.exec(url.pathname);
@@ -372,6 +379,7 @@ export function createServer(opts: ServerOpts): http.Server {
         sensorValues: () => hub.sensorValues(),
         sensorMap: () => store.getSensorState().map,
         normalizeImage,
+        unifi,
         log: (msg) => console.log(`[${part.type}] ${msg}`),
       });
     } catch (e) { console.error(`slide server part "${part.type}" failed to start`, e); }

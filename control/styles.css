@@ -563,3 +563,12 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .np-progress .bar { flex: 1; }
 /* Menus open past the card edge (the rotation list, the video rows). */
 .slides-page .card.flush, .playlist-main .card.flush { overflow: visible; }
+
+/* Settings → Integrations (Plan 5) */
+.integ { display: grid; gap: var(--s4); }
+.integ-group { display: grid; gap: var(--s2); }
+.integ-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); }
+.integ-saved { color: var(--text-2); font-size: var(--t-sm); }
+.integ-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); font-size: var(--t-sm); }
+.integ-test.ok { color: var(--ok); }
+.integ-test.bad { color: var(--danger); }
