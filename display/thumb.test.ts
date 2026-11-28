@@ -28,7 +28,16 @@ test('thumbConfig forces the card\'s theme and a short dwell per slide, without 
 test('readThumbFlag', () => {
   assert.equal(readThumbFlag({}), null);
   assert.equal(readThumbFlag({ __rotatorThumb: 'x' }), null);
-  assert.deepEqual(readThumbFlag({ __rotatorThumb: { theme: 'signal' } }), { theme: 'signal' });
+  assert.deepEqual(readThumbFlag({ __rotatorThumb: { theme: 'signal' } }), { theme: 'signal', follow: false });
+  assert.deepEqual(readThumbFlag({ __rotatorThumb: { theme: null, follow: true } }), { theme: null, follow: true });
+});
+
+test('follow mode (the Now page): the LCD\'s own theme and slides, unchanged', () => {
+  const input = cfg();
+  const out = thumbConfig(input, null, [], true);
+  assert.equal(out.prefs.theme, 'instrument');
+  assert.deepEqual(out.slides, input.slides);
+  assert.equal(thumbConfig({ ...input, prefs: { ...input.prefs, theme: 'signal' } }, null, [], true).prefs.theme, 'signal');
 });
 
 // ---- review fixes: sensors in preview mode ----

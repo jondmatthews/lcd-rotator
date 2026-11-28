@@ -16,6 +16,12 @@ interface Props {
   playlistOptions?: { id: string; name: string }[];
 }
 
+/** A field with `when` applies only while that boolean setting is on. */
+export function isActive(f: SettingField, fields: SettingField[], value: Record<string, unknown>): boolean {
+  if (!f.when) return true;
+  return (value[f.when] ?? fields.find((x) => x.key === f.when)?.default) === true;
+}
+
 const placeLabel = (p: Place) => [p.name, p.admin1].filter(Boolean).join(', ');
 
 function LocationField(p: { field: SettingField; value: unknown; set(v: unknown): void; geocode?: Props['geocode'] }) {
@@ -98,5 +104,5 @@ export function SettingsForm(props: Props) {
   };
 
   if (!props.fields.length) return html`<div class="field-hint">No other settings for this slide.</div>`;
-  return html`<div class="form">${props.fields.map(field)}</div>`;
+  return html`<div class="form">${props.fields.filter((f) => isActive(f, props.fields, props.value)).map(field)}</div>`;
 }

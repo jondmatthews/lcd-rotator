@@ -146,8 +146,28 @@ export class VisitPlayer {
     this.lastTime = v.currentTime;
     this.lastProgressAt = this.o.sched.now();
     this.startPlayback();
-    this.o.media.playing(item.id);
+    this.report(this.range.start);
     this.schedule();
+  }
+
+  /** Tell the page what's playing: this item's range (to its own end while paused past the cap), from `atSec`. */
+  private report(atSec: number): void {
+    if (!this.item) return;
+    this.o.media.playing(this.item.id, { startSec: this.range.start, endSec: this.overrun ? this.ownEnd : this.range.end, playlistId: this.pl, atSec });
+  }
+
+  /**
+   * Skip video: on to the next one now (a continuing video forgets its place). It counts as played, so the last
+   * video of a visit ends the visit, except while the rotation is paused: then the next video plays and loops,
+   * as paused videos do (a visit can't end while paused, so ending it would leave nothing in charge).
+   */
+  skip(): void {
+    if (!this.live) return;
+    const item = this.item!;
+    if (item.resume && this.o.media.bookmark(this.pl)?.videoId === item.id) this.o.media.clearBookmark(this.pl);
+    if (!this.o.isPaused()) this.played++;
+    this.fails = 0;
+    this.playNext();
   }
 
   /** Where this item resumes from, if it continues across visits and its bookmark still fits. A bookmark for
@@ -190,6 +210,7 @@ export class VisitPlayer {
     if (cut && this.o.isPaused()) {
       // Paused rotation: a continuing video keeps going to its own end, then loops like any other.
       this.overrun = true;
+      this.report(this.o.video.currentTime);
       this.schedule();
       return;
     }
@@ -207,6 +228,7 @@ export class VisitPlayer {
       // Paused rotation: stay on this video, looping its range.
       const v = this.o.video;
       v.currentTime = this.range.start;
+      this.report(this.range.start);
       this.lastTime = this.range.start;
       this.lastProgressAt = this.o.sched.now();
       this.startPlayback();

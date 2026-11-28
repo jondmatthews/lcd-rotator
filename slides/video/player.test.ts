@@ -366,3 +366,44 @@ test('a continuing video that finished while paused is not put back when the sli
   assert.equal(s.media.bookmark('main'), null);
   assert.equal(s.media.peek('main')?.id, 'B');
 });
+
+// --- Plan 4: Skip video, and telling the page what's playing ---------------------------------------
+test('the player reports each video\'s range as it starts', () => {
+  const s = setup([item('A', { mode: 'segment', startSec: 2, endSec: 8 }), 'B'], { itemsPerVisit: 2 });
+  s.player.start();
+  assert.deepEqual(s.media.videoStatus(), { id: 'A', posSec: 2, startSec: 2, endSec: 8, nextId: 'B' });
+});
+
+test('skip moves to the next video at once; the last one of a visit ends it', () => {
+  const s = setup(['A', 'B', 'C'], { itemsPerVisit: 2 });
+  s.player.start();
+  s.play(1000);
+  s.player.skip();
+  assert.equal(s.video.playingId, 'B');
+  assert.equal(s.done(), 0);
+  s.player.skip();
+  assert.equal(s.done(), 1);
+});
+
+test('skip on a continuing video moves on and forgets its place', () => {
+  const s = setup([long('L'), 'B'], { itemsPerVisit: 2, maxItemSec: 10 });
+  s.player.start();
+  s.play(4000);
+  s.player.skip();
+  assert.equal(s.video.playingId, 'B');
+  assert.equal(s.media.bookmark('main'), null);
+});
+
+test('skip while paused plays the next video and keeps looping it (the visit does not end)', () => {
+  const s = setup([item('A', { mode: 'segment', startSec: 0, endSec: 4 }), item('B', { mode: 'segment', startSec: 0, endSec: 3 }), 'C'], { itemsPerVisit: 1, paused: true });
+  s.player.start();
+  s.play(1000);
+  s.player.skip();
+  assert.equal(s.video.playingId, 'B');
+  assert.equal(s.done(), 0);
+  s.play(5000);
+  assert.equal(s.video.playingId, 'B');
+  assert.ok(s.video.currentTime < 3, `B loops within its range (${s.video.currentTime})`);
+  s.player.skip();
+  assert.equal(s.video.playingId, 'C', 'skipping again keeps working');
+});

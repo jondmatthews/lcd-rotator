@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { Store } from './store.ts';
 import {
   parseClientMessage,
-  type BootPath, type Command, type LogLevel, type Role, type SensorInfo, type ServerMessage,
+  type BootPath, type Command, type LogLevel, type Role, type SensorInfo, type ServerMessage, type VideoPos,
 } from '../shared/protocol.ts';
 
 export interface LogEntry { at: number; role: Role; level: LogLevel; msg: string; data?: unknown }
@@ -12,7 +12,7 @@ export interface ClientInfo {
   id: number; role: Role; displayVersion: string; loaderVersion: string; bootPath: BootPath;
   viewport: [number, number]; connectedAt: number;
 }
-export interface CurrentStatus { role: Role; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId: string | null; at: number }
+export interface CurrentStatus { role: Role; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId: string | null; video: VideoPos | null; at: number }
 export interface Hub {
   handleUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void;
   broadcastConfig(): void;
@@ -100,7 +100,7 @@ export function createHub(opts: {
       switch (msg.t) {
         case 'status':
           if (authoritative(info.role)) {
-            current = { role: info.role, slideId: msg.slideId, paused: msg.paused, fpsLimit: msg.fpsLimit, videoId: msg.videoId, at: Date.now() };
+            current = { role: info.role, slideId: msg.slideId, paused: msg.paused, fpsLimit: msg.fpsLimit, videoId: msg.videoId, video: msg.video, at: Date.now() };
             currentFrom = ws;
           }
           break;

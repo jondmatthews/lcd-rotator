@@ -1,5 +1,5 @@
 // Playlists on the display: which video plays next, shared by every video slide, kept across reloads.
-import type { PlayItem, Playlist, SlideInstance } from '../shared/protocol.ts';
+import type { PlayItem, Playlist, SlideInstance, VideoPos } from '../shared/protocol.ts';
 
 export interface MediaApi {
   items(playlistId: string): PlayItem[];
@@ -10,8 +10,11 @@ export interface MediaApi {
   url(file: string): string;
   /** The playlist a slide set to `id` plays: itself if it exists, otherwise Main (its playlist was deleted). */
   resolve(id: string): string;
-  /** What's on screen (null: no video). Reported in the display's status. */
-  playing(videoId: string | null): void;
+  /**
+   * What's on screen (null: no video). Reported in the display's status. With a range (a video just started, or
+   * restarted), it's always reported, and its position is tracked from `atSec` (default: the start).
+   */
+  playing(videoId: string | null, range?: { startSec: number; endSec: number; playlistId: string; atSec?: number }): void;
   onChange(cb: () => void): () => void;
   /** "Play now" moved the cursor: a slide showing this playlist should start over. */
   onJump(cb: (playlistId: string) => void): () => void;
@@ -28,6 +31,8 @@ export interface Media extends MediaApi {
   setPlaylists(p: Playlist[]): void;
   jumpTo(playlistId: string, videoId: string): boolean;
   nowPlaying(): string | null;
+  /** The playing video's range, where it is now, and the playlist's next video (null: no video). */
+  videoStatus(): VideoPos | null;
 }
 
 const KEY = 'rotator.videoCursor';
@@ -41,7 +46,9 @@ export function findVideoSlide(slides: SlideInstance[], playlistId: string, reso
   return slides.find((s) => s.enabled && s.type === 'video' && resolve(playlistSetting(s)) === playlistId) ?? null;
 }
 
-export function createMedia(o: { serverUrl: string; storage: Storage | null; onPlaying(videoId: string | null): void }): Media {
+export function createMedia(o: { serverUrl: string; storage: Storage | null; onPlaying(videoId: string | null): void; now?: () => number }): Media {
+  const clock = o.now ?? Date.now;
+  let range: { startSec: number; endSec: number; playlistId: string; startedAt: number; atSec: number } | null = null;
   let lists = new Map<string, PlayItem[]>();
   let listsKey = '';
   let current: string | null = null;
@@ -107,12 +114,20 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
     },
     url: (file) => `${o.serverUrl}/media/videos/${encodeURIComponent(file)}`,
     resolve: (id) => (lists.has(id) ? id : 'main'),
-    playing(videoId) {
-      if (videoId === current) return;
+    playing(videoId, r) {
+      if (videoId === null) range = null;
+      if (r) range = { startSec: r.startSec, endSec: r.endSec, playlistId: r.playlistId, startedAt: clock(), atSec: r.atSec ?? r.startSec };
+      else if (videoId === current) return;
       current = videoId;
       o.onPlaying(videoId);
     },
     nowPlaying: () => current,
+    videoStatus() {
+      if (current === null || range === null) return null;
+      const pos = Math.min(range.endSec, Math.max(range.startSec, range.atSec + (clock() - range.startedAt) / 1000));
+      const items = lists.get(range.playlistId) ?? [];
+      return { id: current, posSec: Math.round(pos * 10) / 10, startSec: range.startSec, endSec: range.endSec, nextId: items[nextIndex(range.playlistId, items)]?.id ?? null };
+    },
     bookmark(id) {
       const b = cursors[id]?.bookmark;
       return isBookmark(b) ? { videoId: b.videoId, file: b.file, atSec: b.atSec } : null;

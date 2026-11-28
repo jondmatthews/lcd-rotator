@@ -27,7 +27,7 @@ test('log with data accepted', () => {
   assert.deepEqual(parseClientMessage(JSON.stringify(m)), m);
 });
 test('status with null slideId accepted', () => {
-  const m = { t: 'status', slideId: null, paused: false, fpsLimit: null, videoId: null };
+  const m = { t: 'status', slideId: null, paused: false, fpsLimit: null, videoId: null, video: null };
   assert.deepEqual(parseClientMessage(JSON.stringify(m)), m);
 });
 test('sensorCatalog with malformed sensor rejected', () => {
@@ -105,7 +105,7 @@ test('parseCommand rejects playVideo with an empty or non-string videoId', () =>
 });
 test('status without videoId (an older display) parses with videoId null', () => {
   const m = parseClientMessage(JSON.stringify({ t: 'status', slideId: 'a', paused: false, fpsLimit: 5 }));
-  assert.deepEqual(m, { t: 'status', slideId: 'a', paused: false, fpsLimit: 5, videoId: null });
+  assert.deepEqual(m, { t: 'status', slideId: 'a', paused: false, fpsLimit: 5, videoId: null, video: null });
 });
 test('status with a string videoId keeps it; a non-string becomes null', () => {
   const base = { t: 'status', slideId: 'a', paused: false, fpsLimit: 5 };
@@ -134,4 +134,17 @@ test('normalizePlaylists: an item cached before resume existed loads with resume
   assert.equal(normalizePlaylists([{ id: 'main', name: 'Main', items: [old] }])[0]!.items[0]!.resume, false);
   assert.equal(normalizePlaylists([{ id: 'main', name: 'Main', items: [{ ...old, resume: true }] }])[0]!.items[0]!.resume, true);
   assert.deepEqual(normalizePlaylists([{ id: 'main', name: 'Main', items: [{ ...old, resume: 'yes' }] }])[0]!.items, []);
+});
+
+// --- Plan 4: what the video slide is playing, and Skip video ---------------------------------------
+test('status carries the playing video\'s range and position; a malformed one reads as null; older displays send none', () => {
+  const base = { t: 'status', slideId: 'video-1', paused: false, fpsLimit: 30, videoId: 'abc' };
+  const video = { id: 'abc', posSec: 12.5, startSec: 0, endSec: 60, nextId: 'def' };
+  assert.deepEqual((parseClientMessage(JSON.stringify({ ...base, video })) as { video: unknown }).video, video);
+  assert.equal((parseClientMessage(JSON.stringify({ ...base, video: { ...video, posSec: 'soon' } })) as { video: unknown }).video, null);
+  assert.equal((parseClientMessage(JSON.stringify({ ...base, video: { ...video, nextId: undefined } })) as { video: { nextId: unknown } }).video.nextId, null);
+  assert.equal((parseClientMessage(JSON.stringify(base)) as { video: unknown }).video, null);
+});
+test('parseCommand accepts nextVideo', () => {
+  assert.deepEqual(parseCommand({ name: 'nextVideo' }), { name: 'nextVideo' });
 });

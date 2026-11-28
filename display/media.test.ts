@@ -230,3 +230,21 @@ test('a stored cursor from before bookmarks still loads; a damaged bookmark read
   assert.equal(m.bookmark('main'), null);
   assert.equal(m.bookmark('p1'), null);
 });
+
+test('playing with a range reports every start (even the same video again) and gives its position', () => {
+  const playing: (string | null)[] = [];
+  let now = 1000;
+  const m = createMedia({ serverUrl: 'http://srv', storage: null, onPlaying: (id) => playing.push(id), now: () => now });
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.next('main');
+  m.playing('A', { startSec: 10, endSec: 40, playlistId: 'main' });
+  now += 5000;
+  assert.deepEqual(m.videoStatus(), { id: 'A', posSec: 15, startSec: 10, endSec: 40, nextId: 'B' });
+  now += 60_000;
+  assert.equal(m.videoStatus()!.posSec, 40, 'never past the end');
+  m.playing('A', { startSec: 10, endSec: 40, playlistId: 'main' });   // looped while paused
+  assert.equal(m.videoStatus()!.posSec, 10);
+  assert.deepEqual(playing, ['A', 'A']);
+  m.playing(null);
+  assert.equal(m.videoStatus(), null);
+});

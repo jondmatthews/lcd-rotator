@@ -34,12 +34,13 @@ function clock(d: Date, h24: boolean): string {
 const video: SlideModule = {
   type: 'video',
   name: 'Video',
+  description: 'Videos from one of your playlists, full screen.',
   version: '1.0.0',
   settings: [
     { key: 'playlist', label: 'Playlist', kind: 'playlist', default: 'main' },
     { key: 'itemsPerVisit', label: 'Videos per visit', kind: 'number', default: 1, min: ITEMS_MIN, max: ITEMS_MAX },
     { key: 'overlay', label: 'Show time and a temperature', kind: 'boolean', default: false },
-    { key: 'overlayRole', label: 'Temperature shown', kind: 'select', default: 'gpuTemp',
+    { key: 'overlayRole', label: 'Temperature shown', kind: 'select', default: 'gpuTemp', when: 'overlay',
       options: SENSOR_ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] })) },
   ],
   mount(root: HTMLElement, ctx: SlideContext): MountedSlide {
@@ -115,6 +116,7 @@ const video: SlideModule = {
     return {
       fps: 30,
       selfTimed: true,
+      skip() { if (visible) player.skip(); },
       show() { visible = true; player.start(); startOverlay(); },
       hide() { visible = false; player.stop(); win.clearInterval(overlayTimer); },
       update(s, p) {

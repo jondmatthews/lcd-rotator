@@ -61,7 +61,7 @@ const until = async (cond: () => boolean, ms = 2000) => {
   while (!cond()) { if (Date.now() > end) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 10)); }
 };
 
-const status = (slideId: string) => ({ t: 'status', slideId, paused: false, fpsLimit: 5, videoId: null } as const);
+const status = (slideId: string) => ({ t: 'status', slideId, paused: false, fpsLimit: 5, videoId: null, video: null } as const);
 const sensor = (id: string) => ({ id, device: 'D', name: 'N', type: 'temperature', kind: 'default', units: 'C', value: '1' });
 
 test('hello gets config', async () => {
@@ -266,4 +266,13 @@ test('heartbeat: a client that stops answering pings is dropped, and its status 
   await new Promise((r) => setTimeout(r, 200));   // several more rounds
   assert.equal(hub.clients().length, 1, 'a client that answers stays');
   assert.equal(live.ws.readyState, WebSocket.OPEN);
+});
+
+test('the device status keeps what the video slide is playing', async () => {
+  const { hub, url } = await setup();
+  const device = await connect(url, 'device');
+  const video = { id: 'abc', posSec: 3, startSec: 0, endSec: 60, nextId: null };
+  device.send({ ...status('video-1'), videoId: 'abc', video });
+  await until(() => hub.current()?.slideId === 'video-1');
+  assert.deepEqual(hub.current()?.video, video);
 });

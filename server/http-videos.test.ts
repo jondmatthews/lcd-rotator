@@ -424,3 +424,44 @@ test('a playlist import from another site is refused', async () => {
   assert.equal(r.status, 403);
   assert.equal(store.listVideos().length, 0);
 });
+
+// --- Plan 4: which slide plays which playlist -----------------------------------------------------
+test('the list says which Video slides play which playlist (a missing playlist counts as Main)', async () => {
+  const { base, store } = await setup();
+  const p1 = store.createPlaylist('Hackers');
+  const cfg = store.getConfig();
+  store.setSlides([...cfg.slides,
+    { id: 'video-1', type: 'video', enabled: true, durationSec: 60, settings: { playlist: p1.id, itemsPerVisit: 2 } },
+    { id: 'video-2', type: 'video', enabled: false, durationSec: 30, settings: { playlist: 'gone' } }]);
+  const list = await (await fetch(`${base}/api/videos`)).json() as { videoSlides: unknown[] };
+  assert.deepEqual(list.videoSlides, [
+    { id: 'video-1', enabled: true, playlist: p1.id, itemsPerVisit: 2, durationSec: 60 },
+    { id: 'video-2', enabled: false, playlist: 'main', itemsPerVisit: 1, durationSec: 30 },
+  ]);
+});
+
+test('play-on points a Video slide at a playlist (and turns it on), or adds one', async () => {
+  const { base, store } = await setup();
+  const p1 = store.createPlaylist('Trailers');
+  store.setSlides([...store.getConfig().slides, { id: 'video-1', type: 'video', enabled: false, durationSec: 60, settings: { playlist: 'main', itemsPerVisit: 2 } }]);
+  const r = await postJson(base, `/api/playlists/${p1.id}/play-on`, { slideId: 'video-1' });
+  assert.equal(r.status, 200);
+  const v1 = store.getConfig().slides.find((s) => s.id === 'video-1')!;
+  assert.equal(v1.settings.playlist, p1.id);
+  assert.equal(v1.settings.itemsPerVisit, 2, 'its other settings stay');
+  assert.equal(v1.enabled, true);
+  assert.equal((await r.json() as { videoSlides: { id: string; playlist: string }[] }).videoSlides[0]!.playlist, p1.id);
+  const add = await postJson(base, '/api/playlists/main/play-on', { slideId: null });
+  assert.equal(add.status, 200);
+  const v2 = store.getConfig().slides.find((s) => s.id === 'video-2')!;
+  assert.deepEqual({ enabled: v2.enabled, type: v2.type, playlist: v2.settings.playlist, durationSec: v2.durationSec }, { enabled: true, type: 'video', playlist: 'main', durationSec: 60 });
+  assert.equal(v2.settings.itemsPerVisit, 1, 'the slide type defaults');
+});
+
+test('play-on refuses an unknown playlist, an unknown slide, and a slide that is not a Video slide', async () => {
+  const { base } = await setup();
+  assert.equal((await postJson(base, '/api/playlists/pnope0000/play-on', { slideId: null })).status, 404);
+  assert.equal((await postJson(base, '/api/playlists/main/play-on', { slideId: 'nope' })).status, 404);
+  assert.equal((await postJson(base, '/api/playlists/main/play-on', { slideId: 'clock-1' })).status, 400);
+  assert.equal((await postJson(base, '/api/playlists/main/play-on', { slideId: 5 })).status, 400);
+});

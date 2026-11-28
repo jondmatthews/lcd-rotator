@@ -122,17 +122,15 @@ try {
 
   step = '10 system stats from the Slides page';
   await control.goto(`${base}/control/#/slides`);
-  await control.waitForSelector('select[aria-label="Slide type"] option[value="system-stats"]', { timeout: TIMEOUT });
-  await control.select('select[aria-label="Slide type"]', 'system-stats');
-  await new Promise((r) => setTimeout(r, 100));   // let the page re-render with the new choice
-  await control.click('[data-testid="add"]');
+  await control.waitForSelector('.add-row button[aria-haspopup="menu"]', { timeout: TIMEOUT });
+  await control.click('.add-row button[aria-haspopup="menu"]');
+  await control.waitForSelector('[data-add-type="system-stats"]', { timeout: TIMEOUT });
+  await control.click('[data-add-type="system-stats"]');
   await control.waitForSelector('[data-slide="system-stats-1"]', { timeout: TIMEOUT }).catch(async (e) => {
     const ids = await control.evaluate(() => [...document.querySelectorAll('[data-slide]')].map((n) => n.getAttribute('data-slide')));
     throw new Error(`${e.message}; slides on page: ${ids.join(', ')}`);
   });
-  await control.waitForSelector('[data-testid="save"]:not([disabled])', { timeout: TIMEOUT });
-  await control.click('[data-testid="save"]');
-  await waitFor('system-stats saved', async () => (await api('GET', '/api/state')).config.slides.some((s) => s.type === 'system-stats'));
+  await waitFor('system-stats saved by itself', async () => (await api('GET', '/api/state')).config.slides.some((s) => s.type === 'system-stats'));
   await waitFor('sensor roles defaulted from the mock catalog', async () => (await api('GET', '/api/state')).config.sensorMap.coolant !== null);
   await api('POST', '/api/commands', { name: 'goto', slideId: 'system-stats-1' });
   await waitFor('coolant reading on the LCD', async () => /^\d+°$/.test(await page.evaluate(() =>

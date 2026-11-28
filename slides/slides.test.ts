@@ -454,3 +454,15 @@ test('clock-weather: changing the location updates the header place', async () =
   assert.equal(row().parentElement!.parentElement!.querySelector('.cw-place')!.textContent, 'Detroit');
   slide.destroy(); win.close();
 });
+
+test('every slide type has a one-line description for the Add-slide menu', () => {
+  for (const m of registry.values()) {
+    assert.equal(typeof (m as SlideModule).description, 'string', m.type);
+    assert.ok((m as SlideModule).description.length > 10 && (m as SlideModule).description.length < 90, m.type);
+  }
+});
+
+test('video: the overlay temperature setting only applies while the overlay is on', () => {
+  const role = registry.get('video')!.settings.find((f) => f.key === 'overlayRole')!;
+  assert.equal(role.when, 'overlay');
+});

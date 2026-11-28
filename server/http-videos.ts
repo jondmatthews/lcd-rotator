@@ -23,7 +23,12 @@ export interface VideoRouteDeps {
   /** yt-dlp's version (cached; null when it can't run) and whether it's the server's own copy */
   ytdlpInfo(): Promise<{ version: string | null; managed: boolean }>;
   updateYtdlp(): Promise<string>;
+  /** A slide type's default settings (for a Video slide added from the Videos page). */
+  slideDefaults(type: string): Record<string, unknown>;
 }
+
+/** A Video slide as the Videos page needs it: which playlist it plays (a deleted one counts as Main). */
+export interface VideoSlideInfo { id: string; enabled: boolean; playlist: string; itemsPerVisit: number; durationSec: number }
 
 /** Stream a request body to a new temp file. Rejects HttpError 413 past `max`, ClientGone if the client leaves. */
 export function receiveUpload(req: http.IncomingMessage, res: http.ServerResponse, tmpDir: string, max: number): Promise<string> {
@@ -84,12 +89,46 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
 
   const playlistIds = () => store.listPlaylists().map((pl) => pl.id);
   const mustPlaylist = (id: string) => { if (!playlistIds().includes(id)) throw new HttpError(404, `no playlist "${id}"`); return id; };
+  const videoSlides = (): VideoSlideInfo[] => {
+    const ids = playlistIds();
+    return store.getConfig().slides.filter((s) => s.type === 'video').map((s) => {
+      const pl = typeof s.settings.playlist === 'string' && ids.includes(s.settings.playlist) ? s.settings.playlist : 'main';
+      const n = s.settings.itemsPerVisit;
+      return { id: s.id, enabled: s.enabled, playlist: pl, itemsPerVisit: typeof n === 'number' && Number.isInteger(n) ? n : 1, durationSec: s.durationSec };
+    });
+  };
   const list = async (playlist = 'main') => ({
     playlist, playlists: store.listPlaylists(),
     videos: store.listVideos(playlist), playlistVersion: store.playlistVersion(), active: jobs.active(),
     disk: { videosBytes: dirBytes(dirs.media), sourcesBytes: dirBytes(dirs.sources) }, ytdlp: await d.ytdlpInfo(),
-    trailers: store.getTrailerFeed(playlist), tmdbConfigured: store.tmdbKey() !== null,
+    trailers: store.getTrailerFeed(playlist), tmdbConfigured: store.tmdbKey() !== null, videoSlides: videoSlides(),
   });
+
+  // Play this playlist on a Video slide: point that slide at it (and turn it on), or add one (slideId null).
+  const playOn = /^\/api\/playlists\/([a-z0-9]+)\/play-on$/.exec(p);
+  if (playOn && method === 'POST') {
+    const id = mustPlaylist(playOn[1]!);
+    const body = await readJson(req) as { slideId?: unknown } | null;
+    const slideId = body?.slideId;
+    if (slideId !== null && typeof slideId !== 'string') throw new HttpError(400, 'slideId must be a slide id or null');
+    const slides = store.getConfig().slides;
+    let next;
+    if (slideId === null) {
+      const taken = new Set(slides.map((s) => s.id));
+      let n = 1;
+      while (taken.has(`video-${n}`)) n++;
+      next = [...slides, { id: `video-${n}`, type: 'video', enabled: true, durationSec: 60, settings: { ...d.slideDefaults('video'), playlist: id } }];
+    } else {
+      const target = slides.find((s) => s.id === slideId);
+      if (!target) throw new HttpError(404, `no slide "${slideId}"`);
+      if (target.type !== 'video') throw new HttpError(400, `"${slideId}" is not a Video slide`);
+      next = slides.map((s) => (s.id === slideId ? { ...s, enabled: true, settings: { ...s.settings, playlist: id } } : s));
+    }
+    store.setSlides(next);
+    hub.broadcastConfig();
+    sendJson(res, 200, await list(id));
+    return true;
+  }
 
   if (p === '/api/videos') {
     if (method === 'GET') { sendJson(res, 200, await list(mustPlaylist(url.searchParams.get('playlist') ?? 'main'))); return true; }

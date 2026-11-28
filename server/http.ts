@@ -77,7 +77,8 @@ const DISPLAY_THUMB_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><ti
 <style>html,body{margin:0;background:#000;overflow:hidden}#app{width:1256px;height:696px}</style>
 </head><body><div id="app"></div>
 <script>window.__rotatorBoot = { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
-window.__rotatorThumb = { theme: new URLSearchParams(location.search).get('theme') };</script>
+const params = new URLSearchParams(location.search);
+window.__rotatorThumb = { theme: params.get('theme'), follow: params.get('follow') === '1' };</script>
 <script src="/display/display.js"></script></body></html>`;
 
 export interface ServerOpts {
@@ -113,6 +114,7 @@ export function createServer(opts: ServerOpts): http.Server {
   let ytdlpCached: Promise<{ version: string | null; managed: boolean }> | null = null;
   const videoDeps = {
     store, jobs, hub, dataDir: config.dataDir,
+    slideDefaults: (type: string) => Object.fromEntries((registry.get(type)?.settings ?? []).map((f) => [f.key, f.default])),
     ytdlpInfo: () => (ytdlpCached ??= (async () => {
       const bin = ytdlpBin();
       return { version: await ytdlpVersion(bin), managed: bin === path.join(config.dataDir, 'bin', 'yt-dlp') };
@@ -277,7 +279,7 @@ export function createServer(opts: ServerOpts): http.Server {
         return sendJson(res, 200, config2);
       }
       case 'GET /api/slide-types':
-        return sendJson(res, 200, [...registry.values()].map((m) => ({ type: m.type, name: m.name, version: m.version, settings: m.settings })));
+        return sendJson(res, 200, [...registry.values()].map((m) => ({ type: m.type, name: m.name, description: m.description, version: m.version, settings: m.settings })));
       case 'GET /api/sensors': {
         const st = store.getSensorState();
         const live = hub.sensorValues();   // the saved catalog's values are a snapshot; overlay the LCD's latest

@@ -97,3 +97,12 @@ test('the playlist setting lists every playlist', async () => {
   render(null, root as any);
   await win.happyDOM.close();
 });
+
+test('a field with `when` is hidden while that switch is off', () => {
+  const fields: SettingField[] = [
+    { key: 'overlay', label: 'Show it', kind: 'boolean', default: false },
+    { key: 'role', label: 'Which', kind: 'select', default: 'a', when: 'overlay', options: [{ value: 'a', label: 'A' }] },
+  ];
+  assert.equal(!!mount(fields, { overlay: false }).root.querySelector('[data-key="role"]'), false);
+  assert.equal(!!mount(fields, { overlay: true }).root.querySelector('[data-key="role"]'), true);
+});
