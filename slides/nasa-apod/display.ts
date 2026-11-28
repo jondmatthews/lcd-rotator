@@ -29,7 +29,7 @@ export function fitFor(w: number, h: number): 'cover' | 'contain' {
 
 const prettyDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-interface Today { date: string; title: string; explanation: string; credit: string | null; image: string }
+interface Today { date: string; title: string; explanation: string; credit: string | null; source?: string; image: string }
 
 const nasaApod: SlideModule = {
   type: 'nasa-apod',
@@ -59,7 +59,8 @@ const nasaApod: SlideModule = {
       const src = ctx.apiUrl(t.image);
       if (img.getAttribute('src') !== src) { img.setAttribute('src', src); bg.setAttribute('src', src); }
       $('.ap-title').textContent = t.title;
-      $('.ap-meta').textContent = [prettyDate(t.date), t.credit ? `© ${t.credit}` : 'NASA APOD'].join(' · ');
+      const apod = (t.source ?? 'NASA APOD') === 'NASA APOD';
+      $('.ap-meta').textContent = (apod ? [prettyDate(t.date), t.credit ? `© ${t.credit}` : 'NASA APOD'] : [prettyDate(t.date), t.credit, t.source]).filter(Boolean).join(' · ');
       $('.ap-expl').textContent = t.explanation;
       $('.ap-expl').hidden = settings.caption === false || !t.explanation;
     };

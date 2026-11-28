@@ -48,3 +48,15 @@ test('draws the coolant temperature and a row per fan and pump', () => {
   m.destroy();
   void win.happyDOM.close();
 });
+
+test('no coolant reading: a dim dash, not a bright bar', () => {
+  const win = new Window();
+  const root = win.document.createElement('section') as unknown as HTMLElement;
+  const ctx = { settings: {}, prefs: { sensorUnits: 'C' }, now: () => 0, sensorList: () => [], sensor: () => null,
+    sensors: { value: () => null, onChange: () => () => {} }, log: { warn() {} } } as unknown as SlideContext;
+  const m = slide.mount(root, ctx);
+  m.show();
+  assert.equal(root.querySelector('.co-coolant')!.hasAttribute('data-missing'), true);
+  m.destroy();
+  void win.happyDOM.close();
+});

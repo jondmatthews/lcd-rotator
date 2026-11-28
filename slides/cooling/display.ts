@@ -11,6 +11,7 @@ const CSS = `
 .co-k { font-size: 22px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
 .co-coolant { font-size: 150px; font-weight: var(--num-weight); line-height: 1; text-shadow: var(--glow); font-variant-numeric: tabular-nums; }
 .co-sub { font-size: 22px; color: var(--muted); margin-top: 10px; }
+.co-coolant[data-missing] { color: var(--tick-major); text-shadow: none; font-size: 110px; }
 .co-rows { display: grid; align-content: center; gap: 14px; min-width: 0; }
 .co-rows[data-dense] { gap: 8px; }
 .co-row { display: grid; grid-template-columns: minmax(0, 1fr) 130px; grid-template-rows: auto 10px; gap: 6px 18px; align-items: end; }
@@ -67,7 +68,9 @@ const cooling: SlideModule = {
     const $ = (s: string) => root.querySelector(s) as HTMLElement;
     const draw = () => {
       const c = ctx.sensor('coolant');
-      $('.co-coolant').textContent = formatTemp(c?.value ?? null, c?.units ?? '°C', prefs.sensorUnits);
+      const cool = formatTemp(c?.value ?? null, c?.units ?? '°C', prefs.sensorUnits);
+      $('.co-coolant').textContent = cool;
+      $('.co-coolant').toggleAttribute('data-missing', cool === '—');
       const rows = coolingRows(ctx.sensorList(), Array.isArray(settings.hide) ? (settings.hide as unknown[]).map(String) : []);
       const spinning = rows.filter((r) => r.rpm >= 1).length;
       $('.co-sub').textContent = rows.length ? `${spinning} of ${rows.length} spinning` : '';

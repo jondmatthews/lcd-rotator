@@ -35,7 +35,7 @@ test('today: the picture, its title, caption and credit; the image is served fro
   const s = setup({ '2026-11-28': { media_type: 'image', title: 'Orion', copyright: 'Jane Doe', explanation: 'A nebula.' } });
   const r = await s.get('/today');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { date: '2026-11-28', title: 'Orion', explanation: 'A nebula.', credit: 'Jane Doe', image: '/image?d=2026-11-28' });
+  assert.deepEqual(r.body, { date: '2026-11-28', title: 'Orion', explanation: 'A nebula.', credit: 'Jane Doe', source: 'NASA APOD', image: '/image?d=2026-11-28' });
   const img = await s.get('/image?d=2026-11-28');
   assert.equal(img.contentType, 'image/jpeg');
   assert.deepEqual([...img.bytes!], [...JPEG]);
@@ -75,4 +75,34 @@ test('the cache survives a restart', async () => {
   again.init!({ dataDir: s.dataDir, now: () => Date.parse('2026-11-28T19:00:00Z'), fetch: (async () => { throw new Error('offline'); }) as unknown as typeof fetch, secret: () => null, log() {} } as unknown as SlidePartContext);
   const r = await again.handle({ method: 'GET', path: '/today', query: new URLSearchParams(), body: undefined });
   assert.equal((r.body as { title: string }).title, 'Orion');
+});
+
+// --- NASA's APOD service sending placeholders: fall back to NASA's image library ---------------------
+const BIG = Buffer.alloc(60_000, 7);
+function setupBroken() {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string | URL) => {
+    const u = new URL(String(input));
+    calls.push(`${u.hostname}${u.pathname}`);
+    if (u.hostname === 'api.test') return Response.json({ date: '2026-11-28', title: 'NASA Science', explanation: 'Real words.', media_type: 'image',
+      url: 'https://science.nasa.gov/wp-content/themes/nasa-child/assets/images/nasa-logo@2x.png' });
+    if (u.hostname === 'lib.test' && u.pathname === '/search') return Response.json({ collection: { items: [
+      { href: 'https://lib.test/asset/PIA1/collection.json', data: [{ nasa_id: 'PIA1', title: 'Dumbbell Nebula', description: 'A nebula.<br>More.', date_created: '2011-08-10T00:00:00Z', center: 'JPL' }] },
+    ] } });
+    if (u.pathname === '/asset/PIA1/collection.json') return Response.json(['https://lib.test/img/PIA1~orig.tif', 'https://lib.test/img/PIA1~large.jpg', 'https://lib.test/img/PIA1~thumb.jpg']);
+    if (u.pathname === '/img/PIA1~large.jpg') return new Response(new Uint8Array(BIG), { headers: { 'Content-Type': 'image/jpeg' } });
+    return new Response('nope', { status: 404 });
+  }) as typeof fetch;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apod-'));
+  const part = createApodServer({ baseUrl: 'https://api.test', libraryUrl: 'https://lib.test' });
+  part.init!({ dataDir, now: () => Date.parse('2026-11-28T18:00:00Z'), fetch: fetchImpl, secret: () => null, log() {} } as unknown as SlidePartContext);
+  return { part, calls };
+}
+
+test('APOD sending its placeholder logo: a NASA image library picture instead, credited as such', async () => {
+  const s = setupBroken();
+  const r = await s.part.handle({ method: 'GET', path: '/today', query: new URLSearchParams(), body: undefined });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { date: '2011-08-10', title: 'Dumbbell Nebula', explanation: 'A nebula. More.', credit: 'NASA/JPL', source: 'NASA Image Library', image: '/image?d=2011-08-10' });
+  assert.ok(!s.calls.some((c) => c.includes('nasa-logo')), 'the placeholder is never downloaded');
 });
