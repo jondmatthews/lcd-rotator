@@ -43,12 +43,16 @@ export function createApodServer(o: { baseUrl?: string; libraryUrl?: string } = 
     } catch { /* nothing cached yet */ }
   };
 
-  async function entry(date: string | null): Promise<Record<string, unknown> | null> {
+  /** One APOD entry; `stop` when asking about other days won't help either (rate limit, NASA down). */
+  async function entry(date: string | null): Promise<{ e: Record<string, unknown> | null; stop: boolean }> {
     const q = new URLSearchParams({ api_key: ctx!.secret('nasaKey') ?? 'DEMO_KEY' });
     if (date) q.set('date', date);
-    const r = await ctx!.fetch(`${base}/planetary/apod?${q}`, { signal: AbortSignal.timeout(10_000) });
-    if (!r.ok) return null;
-    return await r.json() as Record<string, unknown>;
+    let r: Response;
+    try { r = await ctx!.fetch(`${base}/planetary/apod?${q}`, { signal: AbortSignal.timeout(10_000) }); }
+    catch { return { e: null, stop: true }; }
+    if (r.status === 429 || r.status >= 500) return { e: null, stop: true };
+    if (!r.ok) return { e: null, stop: false };
+    return { e: await r.json() as Record<string, unknown>, stop: false };
   }
 
   /** Download a picture and make it current (the old file is removed). */
@@ -71,7 +75,8 @@ export function createApodServer(o: { baseUrl?: string; libraryUrl?: string } = 
   async function fromApod(today: string): Promise<boolean> {
     let date: string | null = null;
     for (let i = 0; i <= LOOK_BACK_DAYS; i++) {
-      const e = await entry(date).catch(() => null);
+      const { e, stop } = await entry(date);
+      if (stop) return false;
       const d = e && typeof e.date === 'string' && DATE_RE.test(e.date) ? e.date : (date ?? today);
       if (e && e.media_type === 'image' && typeof e.url === 'string' && /^https:\/\//.test(e.url) && !isPlaceholder(e)) {
         if (current?.date === d && current.source === 'NASA APOD') { current = { ...current, forDay: today }; return true; }
@@ -96,14 +101,18 @@ export function createApodServer(o: { baseUrl?: string; libraryUrl?: string } = 
       const it = items[(n * 7 + k) % items.length]!;
       const data = (Array.isArray(it.data) ? it.data[0] : null) as Record<string, unknown> | null;
       if (!data || typeof it.href !== 'string') continue;
-      const files = await (await ctx!.fetch(it.href, { signal: AbortSignal.timeout(10_000) })).json() as unknown;
-      const list = Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && /^https:\/\/.*\.jpe?g$/i.test(f)) : [];
-      const pick = list.find((f) => /~large\.jpe?g$/i.test(f)) ?? list.find((f) => /~medium\.jpe?g$/i.test(f)) ?? list.find((f) => /~orig\.jpe?g$/i.test(f));
-      if (!pick) continue;
-      const date = typeof data.date_created === 'string' && DATE_RE.test(data.date_created.slice(0, 10)) ? data.date_created.slice(0, 10) : today;
-      const who = typeof data.photographer === 'string' ? data.photographer : typeof data.center === 'string' ? `NASA/${data.center}` : 'NASA';
-      await save(pick, { date, title: plain(String(data.title ?? '')), explanation: plain(String(data.description ?? '')), credit: who, source: 'NASA Image Library', forDay: today });
-      return;
+      try {
+        const href = it.href.replace(/^http:\/\//, 'https://');
+        const files = await (await ctx!.fetch(href, { signal: AbortSignal.timeout(10_000) })).json() as unknown;
+        // The library lists http:// links; the same files are served over https.
+        const list = Array.isArray(files) ? files.filter((f): f is string => typeof f === 'string' && /^https?:\/\/.*\.jpe?g$/i.test(f)).map((f) => f.replace(/^http:\/\//, 'https://')) : [];
+        const pick = list.find((f) => /~large\.jpe?g$/i.test(f)) ?? list.find((f) => /~medium\.jpe?g$/i.test(f)) ?? list.find((f) => /~orig\.jpe?g$/i.test(f));
+        if (!pick) continue;
+        const date = typeof data.date_created === 'string' && DATE_RE.test(data.date_created.slice(0, 10)) ? data.date_created.slice(0, 10) : today;
+        const who = typeof data.photographer === 'string' ? data.photographer : typeof data.center === 'string' ? `NASA/${data.center}` : 'NASA';
+        await save(pick, { date, title: plain(String(data.title ?? '')), explanation: plain(String(data.description ?? '')), credit: who, source: 'NASA Image Library', forDay: today });
+        return;
+      } catch { /* that one didn't work out: try the next */ }
     }
     throw new Error("no usable picture in NASA's image library");
   }

@@ -89,7 +89,7 @@ function setupBroken() {
     if (u.hostname === 'lib.test' && u.pathname === '/search') return Response.json({ collection: { items: [
       { href: 'https://lib.test/asset/PIA1/collection.json', data: [{ nasa_id: 'PIA1', title: 'Dumbbell Nebula', description: 'A nebula.<br>More.', date_created: '2011-08-10T00:00:00Z', center: 'JPL' }] },
     ] } });
-    if (u.pathname === '/asset/PIA1/collection.json') return Response.json(['https://lib.test/img/PIA1~orig.tif', 'https://lib.test/img/PIA1~large.jpg', 'https://lib.test/img/PIA1~thumb.jpg']);
+    if (u.pathname === '/asset/PIA1/collection.json') return Response.json(['http://lib.test/img/PIA1~orig.tif', 'http://lib.test/img/PIA1~large.jpg', 'http://lib.test/img/PIA1~thumb.jpg']);
     if (u.pathname === '/img/PIA1~large.jpg') return new Response(new Uint8Array(BIG), { headers: { 'Content-Type': 'image/jpeg' } });
     return new Response('nope', { status: 404 });
   }) as typeof fetch;
@@ -105,4 +105,18 @@ test('APOD sending its placeholder logo: a NASA image library picture instead, c
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, { date: '2011-08-10', title: 'Dumbbell Nebula', explanation: 'A nebula. More.', credit: 'NASA/JPL', source: 'NASA Image Library', image: '/image?d=2011-08-10' });
   assert.ok(!s.calls.some((c) => c.includes('nasa-logo')), 'the placeholder is never downloaded');
+});
+
+test('APOD saying "too many requests" is asked once, not once per earlier day', async () => {
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string | URL) => {
+    const u = new URL(String(input));
+    calls.push(u.hostname);
+    if (u.hostname === 'api.test') return new Response('{"error":"OVER_RATE_LIMIT"}', { status: 429 });
+    return new Response('nope', { status: 503 });
+  }) as typeof fetch;
+  const part = createApodServer({ baseUrl: 'https://api.test', libraryUrl: 'https://lib.test' });
+  part.init!({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'apod-')), now: () => Date.parse('2026-11-28T18:00:00Z'), fetch: fetchImpl, secret: () => null, log() {} } as unknown as SlidePartContext);
+  await part.handle({ method: 'GET', path: '/today', query: new URLSearchParams(), body: undefined });
+  assert.equal(calls.filter((h) => h === 'api.test').length, 1);
 });
