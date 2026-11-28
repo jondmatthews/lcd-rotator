@@ -24,6 +24,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   color: var(--fg);
   background: var(--bg);
   font-family: var(--font);
+  isolation: isolate;    /* so the theme backdrop (.decor, z-index -1) sits above #app's colour, under everything else */
 }
 /* "Signal": near-black blue, cyan for the machine, orange for the outside world, condensed type and a soft
    glow. Bahnschrift ships with Windows; nothing is downloaded. Text colours are at least 4.9:1 on --bg. */
@@ -44,6 +45,135 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --num-weight: 600;
   --glow: 0 0 24px rgba(79, 216, 255, 0.35);
 }
+/* ==== More themes (2026-11-28). Panel/bar/ring variables are read by Clock and System stats (their fallbacks are
+   Signal's look); every text colour is at least 4.5:1 on --bg (display/theme.test.ts checks). ==== */
+/* "Graphite": charcoal, hairline panels, thin line bars, very light numerals. */
+#app[data-theme="graphite"] {
+  --bg: #0b0d10; --fg: #eef1f4; --muted: #8a929d; --faint: #7f8792;
+  --rule: #262b33; --track: #1c2027; --tick: #2c323b; --tick-major: #4b535e; --cell-off: #262b33;
+  --load: #7ee0b5; --warm: #f2b36b; --accent: #7ee0b5;
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --num-weight: 200; --glow: none;
+  --bracket: none; --panel-border: 1px solid #262b33; --panel-top: 1px solid #262b33; --panel-flag: none;
+  --cell-gap: 0px; --cell-w: 15.8px; --cell-h: 3px; --range-cell-h: 3px;
+}
+/* "Mono": black and white, thin rings, one red-orange accent. */
+#app[data-theme="mono"] {
+  --bg: #000; --fg: #fff; --muted: #9a9a9a; --faint: #8c8c8c;
+  --rule: #2a2a2a; --track: #1f1f1f; --tick: #333; --tick-major: #666; --cell-off: #222;
+  --load: #fff; --warm: #ff5a36; --accent: #ff5a36;
+  --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 300; --glow: none;
+  --ring-width: 6; --ring-cap: butt;
+}
+/* "Slate": blue-grey rounded cards, pill bars, bold numerals. */
+#app[data-theme="slate"] {
+  --bg: #10151c; --fg: #e9eef5; --muted: #94a3b8; --faint: #8796ab;
+  --rule: #253042; --track: #253042; --tick: #2a3546; --tick-major: #4a5870; --cell-off: #253042;
+  --load: #8ea8ff; --warm: #ff9e8a; --accent: #8ea8ff;
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --num-weight: 600; --glow: none;
+  --bracket: none; --panel-bg: #18202b; --panel-border: 1px solid #253042; --panel-top: 1px solid #253042; --panel-radius: 22px; --panel-flag: none;
+  --cell-gap: 0px; --cell-w: 15.8px; --cell-h: 14px; --bar-radius: 7px; --range-cell-h: 12px;
+}
+/* "Daylight": light grey, ink type, one blue accent. */
+#app[data-theme="daylight"] {
+  --bg: #eceef1; --fg: #121417; --muted: #4f5560; --faint: #5b616b;
+  --rule: #b9bec6; --track: #d3d7dd; --tick: #c3c8cf; --tick-major: #8a9099; --cell-off: #d3d7dd;
+  --load: #1f55d6; --warm: #a34a06; --accent: #1f55d6;
+  --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 300; --glow: none;
+  --ring-width: 10;
+}
+/* "Blueprint": navy drawing grid, cyan lines, ruler-tick bars, monospace labels. */
+#app[data-theme="blueprint"] {
+  --bg: #08162b; --fg: #dcecff; --muted: #6fa8e8; --faint: #5b8fc8;
+  --rule: #24476f; --track: #12284a; --tick: #24476f; --tick-major: #4f7fb5; --cell-off: #24476f;
+  --load: #5ff0ff; --warm: #ffc45c; --accent: #5ff0ff;
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --num-weight: 200; --glow: 0 0 18px rgba(95, 240, 255, 0.25);
+  --label-font: "Cascadia Mono", Consolas, monospace;
+  --panel-border: 1px solid #24476f; --panel-top: 1px solid #4f7fb5; --panel-flag: none;
+  --cell-gap: 13px; --cell-w: 3px; --cell-h: 30px; --range-cell-w: 3px; --range-cell-h: 22px;
+  --ring-width: 4; --ring-cap: butt;
+}
+#app[data-theme="blueprint"] .decor {
+  background-image: linear-gradient(rgba(36, 71, 111, 0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(36, 71, 111, 0.5) 1px, transparent 1px);
+  background-size: 48px 48px; background-position: -1px -1px;
+}
+/* "Swiss": poster type, heavy white numerals, thick rules, signal red. */
+#app[data-theme="swiss"] {
+  --bg: #0a0a0a; --fg: #fafafa; --muted: #a3a3a3; --faint: #8f8f8f;
+  --rule: #3a3a3a; --track: #262626; --tick: #333; --tick-major: #777; --cell-off: #262626;
+  --load: #ff3b1f; --warm: #ff3b1f; --accent: #ff3b1f;
+  --font: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif; --num-weight: 800; --glow: none;
+  --bracket: none; --panel-border: 0; --panel-head: 6px solid #fafafa; --panel-top: 6px solid #fafafa; --panel-flag: none;
+  --cell-gap: 0px; --cell-w: 15.8px; --cell-h: 16px;
+}
+/* "Glass": frosted panels over the background photo (a soft gradient until one is set). */
+#app[data-theme="glass"] {
+  --bg: #1b2236; --fg: #ffffff; --muted: #d5dceb; --faint: #c2cadb;
+  --rule: rgba(255, 255, 255, 0.28); --track: rgba(255, 255, 255, 0.18); --tick: rgba(255, 255, 255, 0.25); --tick-major: rgba(255, 255, 255, 0.5);
+  --cell-off: rgba(255, 255, 255, 0.2);
+  --load: #ffffff; --warm: #ffd29a; --accent: #ffffff;
+  --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --num-weight: 300; --glow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  --bracket: none; --panel-bg: rgba(255, 255, 255, 0.12); --panel-border: 1px solid rgba(255, 255, 255, 0.28); --panel-top: 1px solid rgba(255, 255, 255, 0.28);
+  --panel-radius: 26px; --panel-blur: blur(24px); --panel-flag: none;
+  --cell-gap: 0px; --cell-w: 15.8px; --cell-h: 10px; --bar-radius: 5px; --range-cell-h: 10px;
+}
+#app[data-theme="glass"] .decor {
+  background: radial-gradient(circle at 20% 30%, #e2875a, transparent 55%), radial-gradient(circle at 80% 70%, #3b6fb6, transparent 60%),
+              linear-gradient(135deg, #2b3f63, #1b2236);
+}
+/* "Editorial": warm black, cream serif numerals (Sitka ships with Windows), hairline rings, gold. */
+#app[data-theme="editorial"] {
+  --bg: #0d0c0b; --fg: #efe7da; --muted: #a5998a; --faint: #948877;
+  --rule: #3a342d; --track: #2a2520; --tick: #3a342d; --tick-major: #6b6152; --cell-off: #2a2520;
+  --load: #d9a35b; --warm: #d9a35b; --accent: #d9a35b;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --num-weight: 400; --glow: none;
+  --num-font: "Sitka Display", Sitka, Georgia, serif;
+  --ring-width: 4; --ring-cap: butt;
+}
+/* "Synthwave": an 80s neon night, striped sun and grid floor (dimmed), italic numerals. */
+#app[data-theme="synthwave"] {
+  --bg: #0b0221; --fg: #fff4fd; --muted: #ffb3e6; --faint: #e39ad0;
+  --rule: #3d1a5e; --track: #2a0f45; --tick: #4a2370; --tick-major: #8a4fb8; --cell-off: #2a0f45;
+  --load: #3ff5ff; --warm: #ffb86b; --accent: #ff2e88;
+  --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 600; --glow: 0 0 18px rgba(255, 46, 136, 0.6);
+  --num-style: italic; --ring-width: 10;
+}
+#app[data-theme="synthwave"] .decor { background: linear-gradient(#0b0221 0%, #2a0845 46%, #5b0a52 60%, #0b0221 60.3%); opacity: 0.6; }
+#app[data-theme="synthwave"] .decor-a {
+  position: absolute; left: 50%; top: 70px; width: 340px; height: 340px; margin-left: -170px; border-radius: 50%;
+  background: linear-gradient(#ffe259, #ff7a3d 45%, #ff2e88);
+  -webkit-mask: linear-gradient(#000 50%, transparent 50% 55%, #000 55% 63%, transparent 63% 68%, #000 68% 75%, transparent 75% 81%, #000 81% 87%, transparent 87%);
+}
+#app[data-theme="synthwave"] .decor-b {
+  position: absolute; left: -50%; right: -50%; bottom: -40px; height: 320px; transform: perspective(300px) rotateX(62deg); transform-origin: bottom;
+  background-image: linear-gradient(#ff2e88 2px, transparent 2px), linear-gradient(90deg, #ff2e88 2px, transparent 2px); background-size: 60px 50px;
+}
+/* "Phosphor": a green-screen terminal, block bars, scanlines and a vignette over everything. */
+#app[data-theme="phosphor"] {
+  --bg: #050a05; --fg: #5dff7a; --muted: #3fbf58; --faint: #36a64c;
+  --rule: #1c3a20; --track: #0f2412; --tick: #1c3a20; --tick-major: #2f6a38; --cell-off: #0f2a14;
+  --load: #5dff7a; --warm: #b8ff5d; --accent: #5dff7a;
+  --font: "Cascadia Mono", Consolas, monospace; --num-weight: 400; --glow: 0 0 8px rgba(93, 255, 122, 0.6);
+  --bracket: none; --panel-border: 2px solid #1c3a20; --panel-top: 2px solid #2f6a38; --panel-flag: none;
+}
+#app[data-theme="phosphor"] .decor-over {
+  position: absolute; inset: 0; z-index: 5; pointer-events: none;
+  background: repeating-linear-gradient(transparent 0 3px, rgba(0, 0, 0, 0.3) 3px 4px), radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.5));
+}
+/* "Digital watch": a grey-green reflective LCD with 7-segment numerals (DSEG7, inlined by display/main.ts). */
+#app[data-theme="watch"] {
+  --bg: #a8b494; --fg: #1d2418; --muted: #2f3826; --faint: #3a4430;
+  --rule: #6f7b5f; --track: #95a181; --tick: #7f8b6c; --tick-major: #3a4430; --cell-off: #95a181;
+  --load: #1d2418; --warm: #1d2418; --accent: #1d2418;
+  --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 700; --glow: none;
+  --num-font: "DSEG7 Classic", Bahnschrift, sans-serif; --ring-width: 12; --ring-cap: butt;
+}
+#app[data-theme="watch"] .decor { background: linear-gradient(160deg, #b9c4a6, #9fab8c); }
+#app[data-theme="watch"] .decor-a { position: absolute; inset: 14px; border: 3px solid #2d3526; border-radius: 18px; }
+
+/* The theme backdrop layers (display/theme.ts): under the background photo, and over the slides. */
+#app .decor { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+#app .decor-over { display: none; }
+#app[data-theme="phosphor"] .decor-over { display: block; }
 /* The theme's background image (display/background.ts): under the slides, dimmed and blurred from the sliders. */
 #app .bg-layer {
   position: absolute;

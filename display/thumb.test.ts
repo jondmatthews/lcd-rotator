@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readThumbFlag, thumbConfig, THUMB_SLIDE_MS } from './thumb.ts';
 import { emptySensorMap } from '../shared/sensor-roles.ts';
-import type { DisplayConfig } from '../shared/protocol.ts';
+import { normalizeBackgrounds, type DisplayConfig } from '../shared/protocol.ts';
 
 const cfg = (): DisplayConfig => ({
   version: 3, slidesVersion: 2,
   slides: [{ id: 'a', type: 'clock-weather', enabled: true, durationSec: 20, settings: { x: 1 } }, { id: 'b', type: 'system-stats', enabled: false, durationSec: 45, settings: {} }],
   prefs: { sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' },
   sensorMap: emptySensorMap(),
-  backgrounds: { instrument: null, signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.2, blur: 4 } },
+  backgrounds: normalizeBackgrounds({ signal: { file: 'signal-aaaaaaaaaaaa.jpg', brightness: 0.2, blur: 4 } }),
   playlists: [],
 });
 

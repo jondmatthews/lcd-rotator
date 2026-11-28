@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { THEMES as ALL_THEMES } from '../shared/themes.ts';
+const noBackgrounds = () => Object.fromEntries(ALL_THEMES.map((t) => [t.id, null]));
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -250,7 +252,7 @@ test('theme: patch, persist across reopen, reject unknown', () => {
 // ---- backgrounds ----
 test('backgrounds: none by default', () => {
   const s = openStore(tmpDb());
-  assert.deepEqual(s.getConfig().backgrounds, { instrument: null, signal: null });
+  assert.deepEqual(s.getConfig().backgrounds, noBackgrounds());
   s.close();
 });
 
@@ -304,6 +306,6 @@ test('backgrounds: clear returns the old file; values survive a reopen', () => {
   assert.equal(s.clearBackground('signal').previous, null);
   s.close();
   const again = openStore(db);
-  assert.deepEqual(again.getConfig().backgrounds, { instrument: { file: 'instrument-cccccccccccc.jpg', brightness: 0.15, blur: 12 }, signal: null });
+  assert.deepEqual(again.getConfig().backgrounds, { ...noBackgrounds(), instrument: { file: 'instrument-cccccccccccc.jpg', brightness: 0.15, blur: 12 } });
   again.close();
 });

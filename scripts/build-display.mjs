@@ -11,7 +11,7 @@ const options = {
   bundle: true,
   format: 'iife',
   target: 'chrome130',
-  loader: { '.css': 'text' },
+  loader: { '.css': 'text', '.woff2': 'dataurl' },   // fonts are inlined: the widget is a file:// page
   charset: 'utf8',
   logLevel: 'info',
 };

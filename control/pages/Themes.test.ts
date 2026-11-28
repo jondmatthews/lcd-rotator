@@ -76,11 +76,11 @@ test('Themes: the active theme is marked; another can be chosen', async () => {
 });
 
 test('Themes: works for any number of themes', async () => {
-  const three = [...THEMES, { id: 'aurora', name: 'Aurora', description: 'A third look.' }];
-  const { root } = await mount({ themes: three });
-  assert.equal(root.querySelectorAll('[data-theme-card]').length, 3);
-  assert.equal(root.querySelectorAll('[data-theme-card] iframe').length, 3);
-  assert.equal(root.querySelectorAll('[data-bg-theme]').length, 3);
+  const more = [...THEMES, { id: 'aurora', name: 'Aurora', description: 'One more look.', layout: 'rings' }];
+  const { root } = await mount({ themes: more });
+  assert.equal(root.querySelectorAll('[data-theme-card]').length, more.length);
+  assert.equal(root.querySelectorAll('[data-theme-card] iframe').length, more.length);
+  assert.equal(root.querySelectorAll('[data-bg-theme]').length, more.length);
 });
 
 // ---- background controls on each card (moved from Settings) ----
