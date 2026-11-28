@@ -20,8 +20,8 @@ export interface SlidePartContext {
   sensorValues(): Record<string, string>;
   /** Which sensor feeds each role (Sensors page). */
   sensorMap(): SensorMap;
-  /** Normalise an uploaded image to a JPEG (ffmpeg), like theme backgrounds. */
-  normalizeImage(b: Buffer): Promise<Buffer>;
+  /** An uploaded photo as an upright JPEG, aspect kept, ≤ 2400×1600 (rejects anything not JPEG/PNG/WebP). */
+  normalizePhoto(b: Buffer): Promise<Buffer>;
   /** Jon's UniFi console (Settings → Integrations). */
   unifi: Unifi;
   log(msg: string): void;

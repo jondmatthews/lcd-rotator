@@ -10,6 +10,7 @@ import { handleYoutubePlaylists } from './http-youtube-playlists.ts';
 import { handleTrailers } from './http-trailers.ts';
 import { handleIntegrations, unifiHost } from './http-integrations.ts';
 import { createUnifi, testUnifi, type Unifi } from './unifi.ts';
+import { normalizePhoto as realNormalizePhoto } from './photos.ts';
 import { createTmdb, type Tmdb } from './tmdb.ts';
 import { createTrailerFeeds } from './trailer-feeds.ts';
 import { downloadVideo, listPlaylist, resolveYtdlp, updateYtdlp as realUpdateYtdlp, ytdlpVersion, type PlaylistListing } from './ytdlp.ts';
@@ -99,6 +100,8 @@ export interface ServerOpts {
   tmdb?: Tmdb;
   /** The UniFi console (tests inject a fake; default: HTTPS to Settings' host). */
   unifi?: Unifi;
+  /** photo normaliser for slide parts (tests inject a fake; default: ffmpeg) */
+  normalizePhoto?: (b: Buffer) => Promise<Buffer>;
   /** install the latest yt-dlp into DATA_DIR/bin (tests inject a fake) */
   updateYtdlp?: () => Promise<string>;
   /** read a YouTube playlist's videos (tests inject a fake; default: yt-dlp) */
@@ -378,7 +381,7 @@ export function createServer(opts: ServerOpts): http.Server {
         secret: (name) => store.secret(name),
         sensorValues: () => hub.sensorValues(),
         sensorMap: () => store.getSensorState().map,
-        normalizeImage,
+        normalizePhoto: opts.normalizePhoto ?? ((b: Buffer) => realNormalizePhoto(b, { ffmpegPath: config.ffmpegPath })),
         unifi,
         log: (msg) => console.log(`[${part.type}] ${msg}`),
       });

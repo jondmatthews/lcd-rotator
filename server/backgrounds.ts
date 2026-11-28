@@ -36,13 +36,13 @@ let queue: Promise<unknown> = Promise.resolve();
  * Cover-crop and scale to 1256x696 and encode as JPEG. Rejects with ImageError; always removes its temp dir.
  * One ffmpeg at a time, so a burst of uploads can't pile up processes.
  */
-export function normalizeImage(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number } = {}): Promise<Buffer> {
+export function normalizeImage(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number; vf?: string; noAutorotate?: boolean } = {}): Promise<Buffer> {
   const run = queue.then(() => normalizeOne(input, opts));
   queue = run.catch(() => {});
   return run;
 }
 
-async function normalizeOne(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number }): Promise<Buffer> {
+async function normalizeOne(input: Buffer, opts: { ffmpegPath?: string; timeoutMs?: number; vf?: string; noAutorotate?: boolean }): Promise<Buffer> {
   const kind = sniffImage(input);
   if (!kind) throw new ImageError("that file isn't a JPEG, PNG or WebP image");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-bg-'));
@@ -51,7 +51,8 @@ async function normalizeOne(input: Buffer, opts: { ffmpegPath?: string; timeoutM
     const outFile = path.join(dir, 'out.jpg');
     fs.writeFileSync(inFile, input);
     // Name the demuxer we sniffed (ffmpeg doesn't probe for one) and allow only the local file.
-    const args = ['-loglevel', 'error', '-y', '-protocol_whitelist', 'file', '-f', DEMUXER[kind], '-i', inFile, '-vf', VF, '-frames:v', '1', '-q:v', '3', outFile];
+    const args = ['-loglevel', 'error', '-y', '-protocol_whitelist', 'file', ...(opts.noAutorotate ? ['-noautorotate'] : []), '-f', DEMUXER[kind], '-i', inFile,
+      '-vf', opts.vf ?? VF, '-frames:v', '1', '-q:v', '3', outFile];
     await new Promise<void>((resolve, reject) => {
       const child = spawn(opts.ffmpegPath ?? 'ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
       let stderr = '';

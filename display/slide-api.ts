@@ -24,6 +24,8 @@ export interface SettingField {
 }
 
 export interface SlideContext {
+  /** This slide's id in the rotation (e.g. "photo-frame-1"): things it owns on the server are keyed by it. */
+  slideId: string;
   settings: Record<string, unknown>;
   prefs: Prefs;
   sensors: { value(id: string): string | null; onChange(cb: () => void): () => void };

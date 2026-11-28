@@ -104,6 +104,7 @@ function setFps(n: number): void {
 let rotation: Rotation;
 function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideContext {
   return {
+    slideId: inst.id,
     settings: inst.settings,
     prefs,
     sensors: {
