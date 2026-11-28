@@ -82,9 +82,11 @@ stacked layout is enough), accessibility audits.
   "1:12 / 2:31", "Next: <title>", and a **Skip video** button next to the transport.
 - Protocol: `status` gains `video: { id, posSec, startSec, endSec, nextId } | null` (older displays: null).
   The display sends it whenever a video starts or the status is sent for another reason. The Now page
-  shows `posSec + (now − status.at)`, clamped to the range, frozen while paused.
+  shows `posSec + (now − status.at)`, clamped to the range. (Pause stops the rotation, not the video, so the
+  time keeps running; the LCD reports again each time a paused video loops. Changed after review.)
 - Command `nextVideo`: the video slide on screen moves to its next video (it counts as played; a visit that
-  has played its N videos ends as usual). Ignored on other slides.
+  has played its N videos ends as usual; while paused it plays the next video and loops it instead). Ignored on
+  other slides.
 - Copy: "Click a slide to show it now."
 
 ## Constraints

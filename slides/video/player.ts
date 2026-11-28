@@ -156,12 +156,16 @@ export class VisitPlayer {
     this.o.media.playing(this.item.id, { startSec: this.range.start, endSec: this.overrun ? this.ownEnd : this.range.end, playlistId: this.pl, atSec });
   }
 
-  /** Skip video: on to the next one now (it counts as played; a continuing video forgets its place). */
+  /**
+   * Skip video: on to the next one now (a continuing video forgets its place). It counts as played, so the last
+   * video of a visit ends the visit, except while the rotation is paused: then the next video plays and loops,
+   * as paused videos do (a visit can't end while paused, so ending it would leave nothing in charge).
+   */
   skip(): void {
     if (!this.live) return;
     const item = this.item!;
     if (item.resume && this.o.media.bookmark(this.pl)?.videoId === item.id) this.o.media.clearBookmark(this.pl);
-    this.played++;
+    if (!this.o.isPaused()) this.played++;
     this.fails = 0;
     this.playNext();
   }

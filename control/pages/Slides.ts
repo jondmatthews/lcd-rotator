@@ -46,9 +46,18 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
   draftRef.current = draft;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const inFlight = useRef<Promise<void> | null>(null);
+  const inFlight = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
-  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(undoTimer.current); }, []);
+  const saveRef = useRef<() => Promise<boolean>>(async () => true);
+  // Leaving the page (another tab, reload) before the save timer fires still saves the last edit.
+  useEffect(() => {
+    const flush = () => {
+      const b = baseRef.current;
+      if (b && !same(b.slides, draftRef.current) && !validateDraft(draftRef.current)) void saveRef.current();
+    };
+    window.addEventListener('pagehide', flush);
+    return () => { window.removeEventListener('pagehide', flush); clearTimeout(undoTimer.current); clearTimeout(timer.current); flush(); };
+  }, []);
 
   const load = async () => {
     try {
@@ -62,18 +71,20 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
   };
   useEffect(() => { void load(); }, []);
 
-  /** Save what's on the page now. One save at a time; edits made meanwhile are saved right after it. */
-  const saveNow = async (): Promise<void> => {
+  /** Save what's on the page now. One save at a time; edits made meanwhile are saved right after it. Resolves
+   *  false when it couldn't (a problem to fix, or the server said no). */
+  const saveNow = async (): Promise<boolean> => {
     clearTimeout(timer.current);
     if (inFlight.current) { again.current = true; return inFlight.current; }
     const run = (async () => {
+      let ok = true;
       do {
         again.current = false;
         const b = baseRef.current;
         const sent = draftRef.current;
         if (!b || same(b.slides, sent)) break;
         const problem = validateDraft(sent);
-        if (problem) { setStatus({ kind: 'problem', text: problem }); break; }
+        if (problem) { setStatus({ kind: 'problem', text: problem }); ok = false; break; }
         setStatus({ kind: 'saving', text: 'Saving…' });
         try {
           const cfg = await api.putSlides(b.slidesVersion, sent);
@@ -88,20 +99,28 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
             draftRef.current = cfg.slides;
             setBase(cfg);
             setDraft(cfg.slides);
+            setUndo(null);
             setStatus({ kind: 'error', text: 'Changed somewhere else, so the latest list is loaded. Make your change again.' });
           } else setStatus({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) });
+          ok = false;
           break;
         }
       } while (again.current);
+      return ok;
     })();
     inFlight.current = run;
-    try { await run; } finally { inFlight.current = null; }
+    try { return await run; } finally { inFlight.current = null; }
   };
+  saveRef.current = saveNow;
 
   // Every change saves itself a moment later, so typing a number doesn't send each keystroke.
   useEffect(() => {
-    if (!base || same(base.slides, draft)) return;
+    if (!base) return;
     clearTimeout(timer.current);
+    if (same(base.slides, draft)) {
+        setStatus((st) => (st.kind === 'problem' ? { kind: 'idle', text: '' } : st));
+      return;
+    }
     const problem = validateDraft(draft);
     if (problem) { setStatus({ kind: 'problem', text: problem }); return; }
     timer.current = setTimeout(() => { void saveNow(); }, delay);
@@ -119,8 +138,10 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
     clearTimeout(undoTimer.current);
     undoTimer.current = setTimeout(() => setUndo(null), 8000);
   };
+  // Undo is withdrawn once its slide's id is taken again (adding a slide can reuse it): no duplicate ids.
+  const canUndo = undo !== null && !draft.some((x) => x.id === undo.slide.id);
   const undoRemove = () => {
-    if (!undo) return;
+    if (!undo || !canUndo) return;
     const next = draft.slice();
     next.splice(Math.min(undo.index, next.length), 0, undo.slide);
     setDraft(next);
@@ -134,7 +155,7 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
   const showNow = async (s: SlideInstance) => {
     try {
       await new Promise((r) => setTimeout(r, 0));   // let an edit made just before the click render first
-      await saveNow();
+      if (!(await saveNow())) return;   // the status says why
       await api.command({ name: 'goto', slideId: s.id });
     }
     catch (e) { setStatus({ kind: 'error', text: explain(e instanceof Error ? e.message : String(e)) }); }
@@ -153,7 +174,7 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
         ${status.kind === 'saved' && html`<${Icon} name="check" size=${16} />`}${(status.kind === 'problem' || status.kind === 'error') && html`<${Icon} name="alert" size=${16} />`}
         ${status.text}</span>
     </div>
-    ${undo && html`<${Notice} kind="info" action=${{ label: 'Undo', run: undoRemove }}>Removed ${typeOf(undo.slide.type)?.name ?? undo.slide.type}.<//>`}
+    ${canUndo && html`<${Notice} kind="info" action=${{ label: 'Undo', run: undoRemove }}>Removed ${typeOf(undo.slide.type)?.name ?? undo.slide.type}.<//>`}
     <section class="card flush" aria-label="Rotation">
       <div class="rows">
         ${draft.length === 0 && html`<${Empty} title="No slides yet">Add one below.<//>`}
@@ -161,7 +182,7 @@ export function Slides(props: { apiImpl?: Api; saveDelayMs?: number } = {}) {
           const t = typeOf(s.type);
           const isOpen = open === s.id;
           const sum = slideSummary(s, t?.settings ?? [], playlists);
-          return html`<div class=${`slide ${isOpen ? 'open' : ''} ${s.enabled ? '' : 'off'}`} data-slide=${s.id}>
+          return html`<div key=${s.id} class=${`slide ${isOpen ? 'open' : ''} ${s.enabled ? '' : 'off'}`} data-slide=${s.id}>
             <div class="slide-head">
               <button type="button" class="slide-open" data-open aria-expanded=${isOpen} onClick=${() => setOpen(isOpen ? null : s.id)}>
                 <span class="chev"><${Icon} name="chevron" size=${20} /></span>

@@ -159,3 +159,58 @@ test('Show now saves a pending change first, then shows the slide', async () => 
   assert.equal(m.puts.length, 1);
   assert.deepEqual(m.commands, [{ name: 'goto', slideId: 'clock-1' }]);
 });
+
+// --- review fixes ---
+test('leaving the page right after an edit still saves it', async () => {
+  const m = await mount();
+  const sw = m.q('input[data-enable="clock-1"]') as HTMLInputElement;
+  sw.checked = false;
+  m.fire(sw, 'change');
+  await tick(5);
+  render(null, m.root as any);   // e.g. a click on another tab before the save timer fires
+  await until(() => m.puts.length > 0);
+  assert.equal(m.puts.length, 1);
+  assert.equal(m.puts[0]!.find((s) => s.id === 'clock-1')!.enabled, false);
+});
+
+test('Undo is withdrawn once its slide id is taken again (no duplicate ids)', async () => {
+  const m = await mount();
+  (m.q('[data-slide="video-1"] [data-open]') as HTMLElement).click();
+  await tick();
+  m.btn(/Remove slide/)!.click();
+  await tick();
+  m.btn(/^Add slide/)!.click();
+  await tick();
+  (m.q('[data-add-type="video"]') as HTMLElement).click();
+  await tick();
+  assert.equal(!!m.btn(/^Undo$/), false);
+  await until(() => m.puts.length > 0);
+  assert.doesNotMatch(m.q('[data-testid="save-status"]')!.textContent!, /Duplicate/);
+});
+
+test('a problem message goes away once the value is put back', async () => {
+  const m = await mount();
+  (m.q('[data-slide="clock-1"] [data-open]') as HTMLElement).click();
+  await tick();
+  const secs = () => m.q('[data-slide="clock-1"] input[aria-label="seconds"]') as HTMLInputElement;
+  secs().value = '1';
+  m.fire(secs(), 'input');
+  await until(() => /between 3 and/.test(m.q('[data-testid="save-status"]')!.textContent!));
+  secs().value = '20';
+  m.fire(secs(), 'input');
+  await until(() => !/between 3 and/.test(m.q('[data-testid="save-status"]')!.textContent!));
+  assert.doesNotMatch(m.q('[data-testid="save-status"]')!.textContent!, /between 3 and/);
+});
+
+test('Show now does nothing while there is a problem to fix', async () => {
+  const m = await mount();
+  (m.q('[data-slide="clock-1"] [data-open]') as HTMLElement).click();
+  await tick();
+  const secs = m.q('[data-slide="clock-1"] input[aria-label="seconds"]') as HTMLInputElement;
+  secs.value = '1';
+  m.fire(secs, 'input');
+  await tick();
+  m.btn(/Show now/)!.click();
+  await tick(80);
+  assert.deepEqual(m.commands, []);
+});

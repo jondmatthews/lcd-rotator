@@ -68,8 +68,8 @@ test('on a video: its poster, title, where it is, the next video, and Skip video
   assert.deepEqual(commands, [{ name: 'nextVideo' }]);
 });
 
-test('paused, the time does not run on', async () => {
+test('paused rotation: the video keeps playing on the LCD, so the time runs on too', async () => {
   const { root } = await mount(state({ role: 'device', slideId: 'video-1', paused: true, fpsLimit: 30, videoId: 'iron',
     video: { id: 'iron', posSec: 70, startSec: 0, endSec: 151, nextId: null }, at: NOW - 30_000 }));
-  assert.match(root.querySelector('[data-testid="np-time"]')!.textContent!, /^1:10 \/ 2:31$/);
+  assert.match(root.querySelector('[data-testid="np-time"]')!.textContent!, /^1:40 \/ 2:31$/);
 });

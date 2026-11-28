@@ -393,3 +393,17 @@ test('skip on a continuing video moves on and forgets its place', () => {
   assert.equal(s.video.playingId, 'B');
   assert.equal(s.media.bookmark('main'), null);
 });
+
+test('skip while paused plays the next video and keeps looping it (the visit does not end)', () => {
+  const s = setup([item('A', { mode: 'segment', startSec: 0, endSec: 4 }), item('B', { mode: 'segment', startSec: 0, endSec: 3 }), 'C'], { itemsPerVisit: 1, paused: true });
+  s.player.start();
+  s.play(1000);
+  s.player.skip();
+  assert.equal(s.video.playingId, 'B');
+  assert.equal(s.done(), 0);
+  s.play(5000);
+  assert.equal(s.video.playingId, 'B');
+  assert.ok(s.video.currentTime < 3, `B loops within its range (${s.video.currentTime})`);
+  s.player.skip();
+  assert.equal(s.video.playingId, 'C', 'skipping again keeps working');
+});

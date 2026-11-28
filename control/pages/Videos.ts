@@ -300,7 +300,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
             <button type="button" class="btn sm ghost" aria-expanded=${showPending} onClick=${() => setShowPending(!showPending)}>${showPending ? 'Hide' : 'Show all'}</button>
           </div>
           ${pendingActive(pending) && html`<div class="bar"><i style=${`width:${Math.round(pendingActive(pending)!.progress * 100)}%`}></i></div>`}
-          ${showPending && html`<div class="pending-list">${pending.map((v) => html`<div class="pending-item" data-pending=${v.id}>
+          ${showPending && html`<div class="pending-list">${pending.map((v) => html`<div key=${v.id} class="pending-item" data-pending=${v.id}>
             <span class="pending-name">${v.title}</span><span class=${`video-status ${v.status}`}>${statusText(v)}</span>
             <button type="button" class="btn sm ghost" onClick=${() => act(() => api.cancelVideo(v.id))}>Cancel</button></div>`)}</div>`}
         </section>`}
@@ -314,7 +314,7 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
             ${shown.map((v, i) => {
               const working = WORKING.has(v.status);
               const isOpen = open === v.id;
-              return html`<div class=${`vrow ${isOpen ? 'open' : ''}`} data-video=${v.id} draggable="true"
+              return html`<div key=${v.id} class=${`vrow ${isOpen ? 'open' : ''}`} data-video=${v.id} draggable="true"
                 onDragStart=${() => { dragId.current = v.id; }} onDragEnd=${() => { dragId.current = null; }}
                 onDragOver=${(e: DragEvent) => e.preventDefault()} onDrop=${(e: DragEvent) => { e.preventDefault(); dropOn(v.id); }}>
                 <div class="vrow-main">

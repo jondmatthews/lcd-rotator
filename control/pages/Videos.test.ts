@@ -491,3 +491,17 @@ test('the Downloading strip lists what is waiting, each with Cancel', async () =
   await until(() => calls.some((c) => c[0] === 'cancel'));
   assert.deepEqual(calls.find((c) => c[0] === 'cancel'), ['cancel', 'bbbbbbbbbb']);
 });
+
+test('an open row menu stays on its video when a row appears above it', async () => {
+  const { root, btn, setState, calls } = await mount({ videos: [v('bbbbbbbbbb')] });
+  btn(root.querySelector('[data-video="bbbbbbbbbb"]') as any, /^More for/).click();
+  await tick();
+  setState({ videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 8, active: null, playlist: 'main', playlists: [{ id: 'main', name: 'Main', count: 2 }],
+    disk: { videosBytes: 0, sourcesBytes: 0 }, ytdlp: { version: 'x', managed: false }, trailers: null, tmdbConfigured: false, videoSlides: [] });
+  btn(root, /^Update yt-dlp/).click();   // any action reloads the list
+  await until(() => calls.filter((c) => c[0] === 'list').length > 1 && root.querySelectorAll('[data-video]').length === 2);
+  await tick();
+  const openMenu = root.querySelector('.menu-pop');
+  assert.equal(!!openMenu, true, 'still open');
+  assert.equal(openMenu!.closest('[data-video]')!.getAttribute('data-video'), 'bbbbbbbbbb');
+});

@@ -55,17 +55,18 @@ export function Now(p: { apiImpl?: Api; now?: () => number } = {}) {
   const clock24h = s?.config.prefs.clock24h ?? false;
   const items = s?.config.playlists.flatMap((pl) => pl.items) ?? [];
   const playingTitle = cur?.videoId ? items.find((x) => x.id === cur.videoId)?.title : undefined;
-  // On a video: where it is now (the LCD said where it was at `at`; paused, it's held there).
+  // On a video: where it is now (the LCD said where it was at `at`). Pause stops the rotation, not the video: it
+  // keeps playing (and loops), and the LCD reports again at each loop.
   const video = cur?.video && inst?.type === 'video' ? cur.video : null;
   const vItem = video ? items.find((x) => x.id === video.id) : undefined;
   const nextItem = video?.nextId ? items.find((x) => x.id === video.nextId) : undefined;
   const [, setTick] = useState(0);
   useEffect(() => {
-    if (!video || cur?.paused) return;
+    if (!video) return;
     const t = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(t);
-  }, [video?.id, cur?.at, cur?.paused]);
-  const posSec = video ? Math.min(video.endSec, Math.max(video.startSec, video.posSec + (cur!.paused ? 0 : (clock() - cur!.at) / 1000))) : 0;
+  }, [video?.id, cur?.at]);
+  const posSec = video ? Math.min(video.endSec, Math.max(video.startSec, video.posSec + (clock() - cur!.at) / 1000)) : 0;
   const total = vItem?.durationSec || video?.endSec || 0;
 
   const send = async (name: 'prev' | 'next' | 'pause' | 'resume' | 'nextVideo') => {
