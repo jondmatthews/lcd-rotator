@@ -32,6 +32,9 @@ const ZOOM: Record<string, number> = { close: 11, wider: 10, region: 9 };
 const FRAME_MS = 600;
 const NEWEST_MS = 2400;
 const REFRESH_MS = 5 * 60_000;
+const RETRIES = 5;
+/** A tile that fails to load is asked for again after retryMs, doubling each time (exported so tests can shorten it). */
+export const timing = { retryMs: 45_000 };
 
 /** A place's pixel in the Web Mercator world at zoom z (256 px tiles). */
 export function worldPx(lat: number, lon: number, z: number): [number, number] {
@@ -95,6 +98,21 @@ const weatherRadar: SlideModule = {
     const offline = root.querySelector('.wr-offline') as HTMLElement;
     const empty = root.querySelector('.wr-empty') as HTMLElement;
 
+    // A tile that fails (a hiccup upstream) would otherwise leave a hole until the map is rebuilt: ask again later.
+    const retries = new Set<number>();
+    root.addEventListener('error', (e) => {
+      const img = e.target as HTMLImageElement;
+      if (img.tagName !== 'IMG' || !img.isConnected) return;
+      const tries = Number(img.dataset.tries ?? 0);
+      if (tries >= RETRIES) return;
+      const t = win.setTimeout(() => {
+        retries.delete(t);
+        if (!img.isConnected) return;
+        img.dataset.tries = String(tries + 1);
+        img.src = `${img.src.split('?')[0]}?retry=${tries + 1}`;
+      }, timing.retryMs * 2 ** tries);
+      retries.add(t);
+    }, true);   // error events don't bubble: listen while capturing
     const zoom = () => ZOOM[String(settings.zoom)] ?? 11;
     const looping = () => settings.loop !== false && !ctx.thumb;
     const grid = () => { const p = toLocation(prefs.location); return p ? tileGrid(p.lat, p.lon, zoom(), W, H).tiles : []; };
@@ -173,7 +191,7 @@ const weatherRadar: SlideModule = {
         if (JSON.stringify([s.zoom, p.location]) !== before) { drawMap(); if (shown) void load(); }
         else { showFrame(looping() ? at : layers.children.length - 1); tick(); }
       },
-      destroy() { shown = false; win.clearTimeout(step); win.clearInterval(refresh); },
+      destroy() { shown = false; win.clearTimeout(step); win.clearInterval(refresh); for (const t of retries) win.clearTimeout(t); retries.clear(); },
     };
   },
 };

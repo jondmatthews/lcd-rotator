@@ -87,7 +87,13 @@ export function createRadarServer(o: { fetchImpl?: typeof fetch; now?: () => num
     return shared(`b:${z}/${x}/${y}`, async () => {
       let tile: Tile;
       try { tile = await fetchTile(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`); }
-      catch (e) { if (old) return old; throw e; }
+      catch (e) {
+        if (!old || !file) throw e;
+        // Keep the old copy and count it as fresh again: never one upstream request per display request (OSM policy).
+        const t = new Date(now());
+        await fs.promises.utimes(file, t, t).catch(() => {});
+        return old;
+      }
       if (file) {
         await fs.promises.mkdir(path.dirname(file), { recursive: true });
         const tmp = `${file}.${process.pid}.tmp`;

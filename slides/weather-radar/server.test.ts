@@ -105,3 +105,15 @@ test('an upstream failure or a non-image is a 502, and nothing is cached', async
   const f = setup({ fail: true });
   assert.equal((await f.get('/radar/202611281840/11/467/843.png')).status, 502);
 });
+
+test('a failed weekly refresh isn\'t retried on every request (OSM tile policy): the old copy counts as fresh again', async () => {
+  const s = setup();
+  await s.get('/base/11/467/843.png');
+  const file = path.join(s.dir, 'base', '11', '467', '843.png');
+  const weekAgo = (Date.parse('2026-11-28T18:42:00Z') - 8 * 86_400_000) / 1000;
+  fs.utimesSync(file, weekAgo, weekAgo);
+  s.setFail(true);
+  await s.get('/base/11/467/843.png');
+  await s.get('/base/11/467/843.png');
+  assert.equal(s.calls.length, 2, 'one refresh attempt, not one per request');
+});

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
-import slide, { tileGrid, worldPx } from './display.ts';
+import slide, { tileGrid, timing, worldPx } from './display.ts';
 import type { SlideContext } from '../../display/slide-api.ts';
 
 const AUSTIN = { name: 'Austin, Texas', lat: 30.26715, lon: -97.74306 };
@@ -85,4 +85,19 @@ test('no location: points to Settings and asks for nothing', async () => {
     assert.deepEqual(asked, []);
     assert.equal(root.querySelectorAll('.wr-base img').length, 0);
   } finally { m.destroy(); await win.happyDOM.close(); }
+});
+
+test('a tile that fails to load is asked for again later (no permanent holes), and retries stop on destroy', async () => {
+  const was = timing.retryMs;
+  timing.retryMs = 20;
+  const { root, m, win } = await mount({ settings: { loop: false } });
+  try {
+    const img = root.querySelector('.wr-base img') as HTMLImageElement;
+    const first = img.getAttribute('src')!;
+    img.dispatchEvent(new win.Event('error') as unknown as Event);
+    assert.equal(img.getAttribute('src'), first, 'not straight away');
+    await new Promise((r) => setTimeout(r, 80));
+    assert.notEqual(img.getAttribute('src'), first);
+    assert.ok(img.getAttribute('src')!.startsWith(first.split('?')[0]!), 'same tile, asked again');
+  } finally { m.destroy(); await win.happyDOM.close(); timing.retryMs = was; }
 });
