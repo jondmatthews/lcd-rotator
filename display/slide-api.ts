@@ -48,6 +48,8 @@ export interface MountedSlide {
   fps?: number;
   /** true: rotation waits for ctx.done() instead of the slide's duration */
   selfTimed?: boolean;
+  /** Skip video: move on within the slide (only slides that play a list, like Video). */
+  skip?(): void;
 }
 
 export interface SlideModule {

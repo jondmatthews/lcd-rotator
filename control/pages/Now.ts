@@ -1,12 +1,33 @@
 import { html } from 'htm/preact';
-import { useState } from 'preact/hooks';
-import { api, type LogEntry, type SlideTypeInfo } from '../api.ts';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { api as defaultApi, type Api, type LogEntry, type SlideTypeInfo } from '../api.ts';
+import { formatTime } from '../time.ts';
 import { usePoll } from '../hooks.ts';
 import { Icon } from '../icons.ts';
 import { formatClock, formatDuration } from '../format.ts';
 import { Empty, Notice, explain } from '../ui.ts';
 
-export function Now() {
+/** The real display, scaled into the card, following whatever the LCD shows (/display/thumb.html?follow=1). */
+function LivePreview() {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => el.style.setProperty('--preview-scale', String(el.clientWidth / 1256 || 0.4));
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return html`<div class="theme-preview np-frame" ref=${box}>
+    <iframe src="/display/thumb.html?follow=1" title="What the LCD shows" tabindex="-1" scrolling="no"></iframe>
+  </div>`;
+}
+
+export function Now(p: { apiImpl?: Api; now?: () => number } = {}) {
+  const api = p.apiImpl ?? defaultApi;
+  const clock = p.now ?? Date.now;
   const state = usePoll(() => api.getState(), 2000);
   const types = usePoll(() => api.getSlideTypes(), 60_000);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -32,9 +53,22 @@ export function Now() {
   const pos = inst ? enabled.findIndex((x) => x.id === inst.id) : -1;
   const upNext = pos >= 0 && enabled.length > 1 ? enabled[(pos + 1) % enabled.length] : undefined;
   const clock24h = s?.config.prefs.clock24h ?? false;
-  const playingTitle = cur?.videoId ? s?.config.playlists.flatMap((pl) => pl.items).find((x) => x.id === cur.videoId)?.title : undefined;
+  const items = s?.config.playlists.flatMap((pl) => pl.items) ?? [];
+  const playingTitle = cur?.videoId ? items.find((x) => x.id === cur.videoId)?.title : undefined;
+  // On a video: where it is now (the LCD said where it was at `at`; paused, it's held there).
+  const video = cur?.video && inst?.type === 'video' ? cur.video : null;
+  const vItem = video ? items.find((x) => x.id === video.id) : undefined;
+  const nextItem = video?.nextId ? items.find((x) => x.id === video.nextId) : undefined;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!video || cur?.paused) return;
+    const t = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [video?.id, cur?.at, cur?.paused]);
+  const posSec = video ? Math.min(video.endSec, Math.max(video.startSec, video.posSec + (cur!.paused ? 0 : (clock() - cur!.at) / 1000))) : 0;
+  const total = vItem?.durationSec || video?.endSec || 0;
 
-  const send = async (name: 'prev' | 'next' | 'pause' | 'resume') => {
+  const send = async (name: 'prev' | 'next' | 'pause' | 'resume' | 'nextVideo') => {
     setBusy(true);
     try { await api.command({ name }); setCmdError(null); state.reload(); }
     catch (e) { setCmdError(e instanceof Error ? e.message : String(e)); }
@@ -53,13 +87,24 @@ export function Now() {
   return html`<div class="page wide now">
     ${error && html`<${Notice}>${explain(error)}<//>`}
 
-    <section class=${`card hero ${heroState}`} aria-label="On the LCD">
+    <section class=${`card hero ${heroState} ${cur ? 'with-preview' : ''}`} aria-label="On the LCD">
+      ${cur && (video && vItem
+        ? html`<div class="theme-preview np-frame np-video">
+            ${vItem.poster && html`<img class="np-poster" src=${`/media/videos/${vItem.poster}`} alt="" />`}
+            <div class="np-overlay">
+              <div class="np-title">${vItem.title}</div>
+              <div class="np-progress"><div class="bar"><i style=${`width:${total ? Math.round((posSec / total) * 1000) / 10 : 0}%`}></i></div>
+                <span class="num" data-testid="np-time">${formatTime(Math.floor(posSec))} / ${formatTime(Math.round(total))}</span></div>
+            </div>
+          </div>`
+        : html`<${LivePreview} />`)}
       <div class="hero-top">
         <span class="eyebrow">On the LCD</span>
         <span class=${`pill ${device ? 'ok' : 'bad'}`} data-testid="device"><span class="dot"></span>${device ? 'LCD connected' : 'LCD not connected'}</span>
       </div>
       <div class=${`hero-title ${cur?.slideId ? '' : 'dim'}`} data-testid="showing">${showing}</div>
       ${playingTitle && html`<div class="hero-sub" data-testid="playing">Playing: ${playingTitle}</div>`}
+      ${nextItem && html`<div class="hero-meta">Next video: <strong style="color:var(--text)">${nextItem.title}</strong></div>`}
       ${cur && html`<div class="hero-meta">
         ${cur.paused ? html`<span class="pill warn">Paused</span>` : html`<span>Rotating</span>`}
         ${pos >= 0 && html`<span class="sep">·</span><span class="num">${pos + 1} of ${enabled.length}</span>`}
@@ -73,7 +118,9 @@ export function Now() {
         ${cur?.paused
           ? html`<button class=${`btn ${device ? 'primary' : ''}`} data-testid="resume" onClick=${() => send('resume')} disabled=${busy}><${Icon} name="play" />Resume</button>`
           : html`<button class=${`btn ${device ? 'primary' : ''}`} data-testid="pause" onClick=${() => send('pause')} disabled=${busy}><${Icon} name="pause" />Pause</button>`}
-        <button class="btn" onClick=${() => send('next')} disabled=${busy} aria-label="Next slide" title="Next"><${Icon} name="next" /></button>
+        <button class="btn" onClick=${() => send('next')} disabled=${busy} aria-label="Next slide" title="Next slide"><${Icon} name="next" /></button>
+        ${video && html`<button class="btn" data-testid="skip-video" onClick=${() => send('nextVideo')} disabled=${busy} title="Next video in the playlist">
+          <${Icon} name="skip" />Skip video</button>`}
       </div>
     </section>
 

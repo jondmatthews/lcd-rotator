@@ -116,6 +116,7 @@ const video: SlideModule = {
     return {
       fps: 30,
       selfTimed: true,
+      skip() { if (visible) player.skip(); },
       show() { visible = true; player.start(); startOverlay(); },
       hide() { visible = false; player.stop(); win.clearInterval(overlayTimer); },
       update(s, p) {

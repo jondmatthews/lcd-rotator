@@ -437,3 +437,9 @@ test('GET /display/thumb.html is a static preview page for theme cards', async (
   assert.match(body, /\/display\/display\.js/);
   assert.doesNotMatch(body, /<script>"|theme=<script>/, 'the query is never echoed into the page');
 });
+
+test('the preview page can follow the LCD (?follow=1)', async () => {
+  const { base } = await setup();
+  const html = await (await fetch(`${base}/display/thumb.html?follow=1`)).text();
+  assert.match(html, /follow: params\.get\('follow'\) === '1'/);
+});

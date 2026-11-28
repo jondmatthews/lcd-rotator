@@ -77,7 +77,8 @@ const DISPLAY_THUMB_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><ti
 <style>html,body{margin:0;background:#000;overflow:hidden}#app{width:1256px;height:696px}</style>
 </head><body><div id="app"></div>
 <script>window.__rotatorBoot = { path: 'dev', serverUrl: location.origin, loaderVersion: 'none' };
-window.__rotatorThumb = { theme: new URLSearchParams(location.search).get('theme') };</script>
+const params = new URLSearchParams(location.search);
+window.__rotatorThumb = { theme: params.get('theme'), follow: params.get('follow') === '1' };</script>
 <script src="/display/display.js"></script></body></html>`;
 
 export interface ServerOpts {

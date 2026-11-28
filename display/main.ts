@@ -129,7 +129,7 @@ function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideC
 const stage = new Stage({ root, registry, makeContext, setFps, log });
 
 function sendStatus(): void {
-  send({ t: 'status', slideId: rotation.current, paused: rotation.paused, fpsLimit: reportedFps, videoId: media.nowPlaying() });
+  send({ t: 'status', slideId: rotation.current, paused: rotation.paused, fpsLimit: reportedFps, videoId: media.nowPlaying(), video: media.videoStatus() });
 }
 
 let skipTimer: number | undefined;
@@ -181,6 +181,9 @@ function runCommand(c: Command): void {
       if (!(shown && shown.type === 'video' && playlistOf(shown) === pl)) rotation.goto(target.id);
       break;
     }
+    case 'nextVideo':
+      if (!stage.skip()) log.info('skip video: the slide on screen is not playing videos');
+      break;
     case 'reload':
       if (shouldReload(localStorage, boot.path, Date.now())) { log.info('reload requested'); location.reload(); }
       else log.warn('ignoring reload: running the cached bundle and a reload was already tried recently');
@@ -190,11 +193,11 @@ function runCommand(c: Command): void {
 }
 
 // --- wire up -----------------------------------------------------------------
-if (thumb) startThumb(thumb.theme);
+if (thumb) startThumb(thumb.theme, thumb.follow);
 else startDisplay();
 
 /** Preview mode: config and sensors over GET, the card's theme forced, nothing sent back. */
-function startThumb(theme: unknown): void {
+function startThumb(theme: unknown, follow: boolean): void {
   const fromServer = serverSensorSource(
     () => fetch(`${boot.serverUrl}/api/sensors`, { cache: 'no-store' }).then((r) => r.json() as Promise<{ catalog: SensorInfo[] }>).then((b) => b.catalog),
     sched,
@@ -205,7 +208,7 @@ function startThumb(theme: unknown): void {
   let unsubscribe: (() => void) | null = null;
   // Re-derive and apply only when what the card shows would change (config, sensor map or catalog).
   const show = () => {
-    const next = thumbConfig(raw, theme, thumbSensors.catalog);
+    const next = thumbConfig(raw, theme, thumbSensors.catalog, follow);
     const key = JSON.stringify(next);
     if (key === appliedKey) return;
     appliedKey = key;
@@ -216,12 +219,18 @@ function startThumb(theme: unknown): void {
   const poll = () => {
     const mine = ++seq;
     void fetch(`${boot.serverUrl}/api/state`, { cache: 'no-store' })
-      .then((r) => r.json() as Promise<{ config: DisplayConfig }>)
-      .then(({ config }) => {
+      .then((r) => r.json() as Promise<{ config: DisplayConfig; current?: { slideId: string | null } | null }>)
+      .then(({ config, current }) => {
         if (mine < newest) return;
         newest = mine;
         raw = config;
         show();
+        // Follow mode stays on whatever the LCD shows; its own rotation never moves on.
+        if (follow) {
+          if (!rotation.paused) rotation.pause();
+          const id = current?.slideId;
+          if (id && rotation.current !== id) rotation.goto(id);
+        }
       })
       .catch(() => { /* keep showing the last config */ });
   };
@@ -239,7 +248,7 @@ function startThumb(theme: unknown): void {
   show();
   poll();
   checkSensors();
-  window.setInterval(poll, THUMB_CONFIG_EVERY_MS);
+  window.setInterval(poll, follow ? 1500 : THUMB_CONFIG_EVERY_MS);
   window.setInterval(checkSensors, THUMB_CONFIG_EVERY_MS);
   // The control page nudges a card right after a change on it.
   window.addEventListener('message', (e) => {

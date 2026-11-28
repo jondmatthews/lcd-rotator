@@ -98,6 +98,14 @@ export class Stage {
     return true;
   }
 
+  /** Skip within the slide on screen; false when it has nothing to skip. */
+  skip(): boolean {
+    const e = typeof this.shown === 'string' ? this.entries.get(this.shown) : undefined;
+    if (!e?.slide?.skip) return false;
+    e.slide.skip();
+    return true;
+  }
+
   /** true when every slide in the current config is known to be unshowable */
   allFailed(): boolean {
     return this.entries.size > 0 && [...this.entries.keys()].every((id) => this.broken.has(id));

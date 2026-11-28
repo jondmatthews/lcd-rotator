@@ -28,6 +28,8 @@ export interface PlaySettings { mode: PlayMode; startSec: number; endSec: number
 export interface PlayItem extends PlaySettings { id: string; title: string; file: string; poster: string; durationSec: number }
 export interface Playlist { id: string; name: string; items: PlayItem[] }
 export interface DisplayConfig { version: number; slidesVersion: number; slides: SlideInstance[]; prefs: Prefs; sensorMap: SensorMap; backgrounds: Backgrounds; playlists: Playlist[] }
+/** What the video slide is playing: its range, where it was when the status was sent, and the next video. */
+export interface VideoPos { id: string; posSec: number; startSec: number; endSec: number; nextId: string | null }
 export interface SensorInfo {
   id: string; device: string; name: string; type: string; kind: string; units: string; value: string;
 }
@@ -37,10 +39,11 @@ export type Command =
   | { name: 'goto'; slideId: string }
   | { name: 'interrupt'; slideId: string; holdSec: number }
   | { name: 'playVideo'; videoId: string }
+  | { name: 'nextVideo' }
   | { name: 'reload' };
 export type ClientMessage =
   | { t: 'hello'; role: Role; displayVersion: string; loaderVersion: string; bootPath: BootPath; viewport: [number, number]; deviceId: string | null }
-  | { t: 'status'; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId: string | null }
+  | { t: 'status'; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId: string | null; video: VideoPos | null }
   | { t: 'sensorCatalog'; sensors: SensorInfo[] }
   | { t: 'sensorValues'; values: Record<string, string> }
   | { t: 'log'; level: LogLevel; msg: string; data?: unknown; at: number };
@@ -83,7 +86,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       if (typeof v.paused !== 'boolean') return null;
       if (v.fpsLimit !== null && !isNum(v.fpsLimit)) return null;
       // videoId: what the video slide is playing; older displays don't send it.
-      return { t: 'status', slideId: v.slideId, paused: v.paused, fpsLimit: v.fpsLimit, videoId: isStr(v.videoId) ? v.videoId : null };
+      return { t: 'status', slideId: v.slideId, paused: v.paused, fpsLimit: v.fpsLimit, videoId: isStr(v.videoId) ? v.videoId : null, video: videoPos(v.video) };
     case 'sensorCatalog':
       if (!Array.isArray(v.sensors) || !v.sensors.every(isSensorInfo)) return null;
       return { t: 'sensorCatalog', sensors: v.sensors };
@@ -101,10 +104,16 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
 }
 
+/** A status's video position, or null when missing (older displays) or malformed. */
+function videoPos(v: unknown): VideoPos | null {
+  if (!isObj(v) || !isStr(v.id) || !isNum(v.posSec) || !isNum(v.startSec) || !isNum(v.endSec)) return null;
+  return { id: v.id, posSec: v.posSec, startSec: v.startSec, endSec: v.endSec, nextId: isStr(v.nextId) ? v.nextId : null };
+}
+
 export function parseCommand(v: unknown): Command | null {
   if (!isObj(v)) return null;
   switch (v.name) {
-    case 'pause': case 'resume': case 'next': case 'prev': case 'reload':
+    case 'pause': case 'resume': case 'next': case 'prev': case 'reload': case 'nextVideo':
       return { name: v.name };
     case 'goto':
       return isStr(v.slideId) && v.slideId ? { name: 'goto', slideId: v.slideId } : null;

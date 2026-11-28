@@ -9,10 +9,13 @@ import type { SensorSource } from './sensors.ts';
 export const THUMB_SLIDE_MS = 6000;
 export const THUMB_CONFIG_EVERY_MS = 4000;
 
-/** The page's preview flag (set by /display/thumb.html), or null for a normal display. */
-export function readThumbFlag(win: { __rotatorThumb?: unknown }): { theme: unknown } | null {
+/**
+ * The page's preview flag (set by /display/thumb.html), or null for a normal display. follow: the Now page's
+ * live preview, which shows whatever slide the LCD is on in the LCD's own theme.
+ */
+export function readThumbFlag(win: { __rotatorThumb?: unknown }): { theme: unknown; follow: boolean } | null {
   const f = win.__rotatorThumb;
-  return typeof f === 'object' && f !== null ? { theme: (f as { theme?: unknown }).theme } : null;
+  return typeof f === 'object' && f !== null ? { theme: (f as { theme?: unknown }).theme, follow: (f as { follow?: unknown }).follow === true } : null;
 }
 
 /**
@@ -20,7 +23,8 @@ export function readThumbFlag(win: { __rotatorThumb?: unknown }): { theme: unkno
  * sensor role the LCD hasn't assigned filled from the catalog the preview is reading (on a fresh install that's
  * the mock, so the card shows readings instead of dashes).
  */
-export function thumbConfig(config: DisplayConfig, theme: unknown, catalog: SensorInfo[] = []): DisplayConfig {
+export function thumbConfig(config: DisplayConfig, theme: unknown, catalog: SensorInfo[] = [], follow = false): DisplayConfig {
+  if (follow) return { ...config, sensorMap: effectiveMap(config.sensorMap, catalog) };
   return {
     ...config,
     prefs: { ...config.prefs, theme: isTheme(theme) ? theme : DEFAULT_THEME },

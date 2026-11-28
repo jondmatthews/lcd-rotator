@@ -270,7 +270,7 @@ details.disclosure > summary:hover { background: var(--surface-2); }
   .now > .notice, .now > .logs-card { grid-column: 1 / -1; }
   .hero { padding: var(--s6) var(--s5) var(--s5); }
   .hero-title { font-size: 40px; }
-  .transport { grid-template-columns: 60px 200px 60px; justify-content: start; margin-top: var(--s5); }
+  .transport { grid-template-columns: 60px 200px 60px auto; justify-content: start; margin-top: var(--s5); }
 }
 
 /* ---------- Slides ---------- */
@@ -547,3 +547,15 @@ fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .vrow:hover .vrow-actions, .vrow:focus-within .vrow-actions, .vrow.open .vrow-actions { opacity: 1; }
 .vrow:hover { background: rgba(255,255,255,0.02); }
 .vrow .video-edit, .vrow > div:not(.vrow-main) { margin: 0 var(--s3) var(--s3); }
+
+/* Now page preview (Plan 4) */
+.hero.with-preview { padding-top: 0; }
+.hero .np-frame { margin: 0 calc(-1 * var(--s4)) var(--s3); border-bottom: 1px solid var(--line); }
+@media (min-width: 760px) { .hero .np-frame { margin: 0 calc(-1 * var(--s5)) var(--s3); } }
+.np-video { display: block; }
+.np-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-overlay { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px var(--s4) var(--s3);
+  background: linear-gradient(transparent, rgba(0,0,0,0.85)); display: grid; gap: 8px; }
+.np-title { font-weight: 650; font-size: var(--t-md); text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
+.np-progress { display: flex; align-items: center; gap: var(--s3); font-size: var(--t-sm); color: var(--text-2); }
+.np-progress .bar { flex: 1; }

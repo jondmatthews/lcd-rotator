@@ -188,3 +188,17 @@ test('a broken slide is logged once per config, not on every show', () => {
   stage.show('x');
   assert.equal(errors.length - before, 2);
 });
+
+test('skip reaches the slide on screen, if it can skip', () => {
+  const skipped: string[] = [];
+  const { stage } = harness();
+  stage.sync([inst('a', 'ok'), inst('b', 'ok')], prefs);
+  stage.show('a');
+  assert.equal(stage.skip(), false, 'a plain slide cannot skip');
+  const h = harness({ skippy: { type: 'skippy', name: 'skippy', description: 'A stub slide for tests.', version: '1', settings: [],
+    mount: () => ({ show() {}, hide() {}, update() {}, destroy() {}, skip: () => { skipped.push('skippy'); } }) } });
+  h.stage.sync([inst('v', 'skippy'), inst('o', 'ok')], prefs);
+  h.stage.show('v');
+  assert.equal(h.stage.skip(), true);
+  assert.deepEqual(skipped, ['skippy']);
+});
