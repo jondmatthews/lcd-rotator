@@ -54,7 +54,7 @@ const sched: Scheduler = {
 };
 
 const style = document.createElement('style');
-style.textContent = `${css}\n@font-face { font-family: "DSEG7 Classic"; src: url(${dseg7}) format("woff2"); font-weight: 400 900; }`;
+style.textContent = `${css}\n@font-face { font-family: "DSEG7 Classic"; src: url(${dseg7}) format("woff2"); font-weight: 400 900; size-adjust: 72%; }`;   /* 7-segment digits run wide */
 document.head.appendChild(style);
 let root = document.getElementById('app');
 if (!root) { root = document.createElement('div'); root.id = 'app'; document.body.appendChild(root); }

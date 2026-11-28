@@ -80,6 +80,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --load: #1f55d6; --warm: #a34a06; --accent: #1f55d6;
   --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 300; --glow: none;
   --ring-width: 10;
+  --aqi-good: #1d7a4e; --aqi-fair: #7a6100; --aqi-poor: #a34a06; --aqi-bad: #b3261e;
 }
 /* "Blueprint": navy drawing grid, cyan lines, ruler-tick bars, monospace labels. */
 #app[data-theme="blueprint"] {
@@ -137,14 +138,14 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 600; --glow: 0 0 18px rgba(255, 46, 136, 0.6);
   --num-style: italic; --ring-width: 10;
 }
-#app[data-theme="synthwave"] .decor { background: linear-gradient(#0b0221 0%, #2a0845 46%, #5b0a52 60%, #0b0221 60.3%); opacity: 0.6; }
+#app[data-theme="synthwave"] .decor { background: linear-gradient(#0b0221 0%, #2a0845 52%, #5b0a52 66%, #0b0221 66.3%); opacity: 0.5; }
 #app[data-theme="synthwave"] .decor-a {
-  position: absolute; left: 50%; top: 70px; width: 340px; height: 340px; margin-left: -170px; border-radius: 50%;
+  position: absolute; left: 50%; top: 290px; width: 340px; height: 170px; margin-left: -170px; border-radius: 170px 170px 0 0;   /* sitting on the horizon */
   background: linear-gradient(#ffe259, #ff7a3d 45%, #ff2e88);
-  -webkit-mask: linear-gradient(#000 50%, transparent 50% 55%, #000 55% 63%, transparent 63% 68%, #000 68% 75%, transparent 75% 81%, #000 81% 87%, transparent 87%);
+  -webkit-mask: linear-gradient(#000 40%, transparent 40% 47%, #000 47% 60%, transparent 60% 68%, #000 68% 78%, transparent 78% 87%, #000 87%);
 }
 #app[data-theme="synthwave"] .decor-b {
-  position: absolute; left: -50%; right: -50%; bottom: -40px; height: 320px; transform: perspective(300px) rotateX(62deg); transform-origin: bottom;
+  position: absolute; left: -50%; right: -50%; bottom: 0; height: 554px; transform: perspective(600px) rotateX(45deg); transform-origin: bottom;   /* horizon to the bottom edge */
   background-image: linear-gradient(#ff2e88 2px, transparent 2px), linear-gradient(90deg, #ff2e88 2px, transparent 2px); background-size: 60px 50px;
 }
 /* "Phosphor": a green-screen terminal, block bars, scanlines and a vignette over everything. */
@@ -166,6 +167,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --load: #1d2418; --warm: #1d2418; --accent: #1d2418;
   --font: Bahnschrift, "Segoe UI", system-ui, sans-serif; --num-weight: 700; --glow: none;
   --num-font: "DSEG7 Classic", Bahnschrift, sans-serif; --ring-width: 12; --ring-cap: butt;
+  --aqi-good: #1d2418; --aqi-fair: #1d2418; --aqi-poor: #1d2418; --aqi-bad: #1d2418;   /* a one-colour LCD */
 }
 #app[data-theme="watch"] .decor { background: linear-gradient(160deg, #b9c4a6, #9fab8c); }
 #app[data-theme="watch"] .decor-a { position: absolute; inset: 14px; border: 3px solid #2d3526; border-radius: 18px; }

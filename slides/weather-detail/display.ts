@@ -18,8 +18,10 @@ const CSS = `
 .wd-tile-k { font-size: 17px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .wd-tile-v { font-size: 38px; font-weight: var(--num-weight); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .wd-tile-s { font-size: 18px; color: var(--muted); }
-.wd-aqi[data-level="1"] .wd-tile-v { color: #4cd39b; } .wd-aqi[data-level="2"] .wd-tile-v { color: #f0d34c; }
-.wd-aqi[data-level="3"] .wd-tile-v { color: #f0a04c; } .wd-aqi[data-level="4"] .wd-tile-v, .wd-aqi[data-level="5"] .wd-tile-v, .wd-aqi[data-level="6"] .wd-tile-v { color: #f0605c; }
+/* air-quality colours: themes may override (light themes need darker ones) */
+.wd-aqi[data-level="1"] .wd-tile-v { color: var(--aqi-good, #4cd39b); } .wd-aqi[data-level="2"] .wd-tile-v { color: var(--aqi-fair, #f0d34c); }
+.wd-aqi[data-level="3"] .wd-tile-v { color: var(--aqi-poor, #f0a04c); }
+.wd-aqi[data-level="4"] .wd-tile-v, .wd-aqi[data-level="5"] .wd-tile-v, .wd-aqi[data-level="6"] .wd-tile-v { color: var(--aqi-bad, #f0605c); }
 .wd-hours { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); border-top: 2px solid var(--rule); padding-top: 18px; }
 .wd-hour { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .wd-hour-t { font-size: 18px; color: var(--muted); }
