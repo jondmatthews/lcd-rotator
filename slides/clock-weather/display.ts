@@ -23,7 +23,7 @@ const CSS = `
               display: flex; flex-direction: column; }
 .cw-weather[hidden] { display: none; }
 .cw-icon { width: 88px; height: 88px; color: var(--warm); margin: 0 0 6px -4px; }
-.cw-icon .cw-occlude { fill: var(--bg); }
+.cw-icon .cw-occlude { fill: var(--occlude, var(--bg)); }   /* the panel colour where a theme has panels */
 .cw-temp { font-size: 136px; font-weight: var(--num-weight); text-shadow: var(--glow); line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cw-temp[data-long] { font-size: 108px; }   /* "104°", "−12°" */
 .cw-cond { font-size: 42px; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

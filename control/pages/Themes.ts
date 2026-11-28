@@ -19,7 +19,8 @@ function useOnScreen(el: { current: Element | null }): boolean {
   const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined' || !el.current) return;
-    const io = new IntersectionObserver((entries) => setSeen(entries.some((e) => e.isIntersecting)), { rootMargin: '200px 0px' });
+    // the last entry is the current state (a fast scroll can queue [in, out])
+    const io = new IntersectionObserver((entries) => setSeen(entries[entries.length - 1]!.isIntersecting), { rootMargin: '200px 0px' });
     io.observe(el.current);
     return () => io.disconnect();
   }, []);

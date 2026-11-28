@@ -81,3 +81,33 @@ test('slides key their alternative layout on data-layout, never on a theme name'
     assert.ok(src.includes('[data-layout="panels"]'), `${f} has no panels layout`);
   }
 });
+
+// ---- review fixes ----
+test('a background photo replaces the theme backdrop (decor hidden while a photo is on)', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('./main.css', import.meta.url), 'utf8');
+  assert.match(css, /#app:has\(\.bg-layer\[data-on\]\)\s+\.decor\s*\{[^}]*opacity:\s*0/);
+});
+
+test('text stays at least 4.5:1 on every colour of a theme backdrop gradient, not just --bg', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('./main.css', import.meta.url), 'utf8');
+  const vars = (body: string) => Object.fromEntries([...body.matchAll(/--([a-z-]+):\s*(#[0-9a-fA-F]{3,6})\b/g)].map((m) => [m[1], m[2]]));
+  const base = vars(css.match(/#app\s*\{([^}]*)\}/)![1]!);
+  for (const m of css.matchAll(/#app\[data-theme="([^"]+)"\] \.decor \{([^}]*)\}/g)) {
+    const [, id, body] = m;
+    const v = { ...base, ...vars(css.match(new RegExp(`#app\\[data-theme="${id}"\\]\\s*\\{([^}]*)\\}`))![1]!) };
+    for (const stop of body!.match(/#[0-9a-fA-F]{3,6}\b/g) ?? []) {
+      for (const k of ['fg', 'muted', 'faint']) {
+        const c = contrast(v[k]!, stop);
+        assert.ok(c >= 4.5, `${id}: --${k} ${v[k]} on backdrop ${stop} is ${c.toFixed(2)}:1`);
+      }
+    }
+  }
+});
+
+test('the partly-cloudy icon occludes with the panel colour when a theme has one', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../slides/clock-weather/display.ts', import.meta.url), 'utf8');
+  assert.match(src, /\.cw-occlude \{ fill: var\(--occlude, var\(--bg\)\); \}/);
+});

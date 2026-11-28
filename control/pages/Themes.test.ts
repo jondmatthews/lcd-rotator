@@ -160,3 +160,17 @@ test('Themes: previews load only while their card is on screen (IntersectionObse
     delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
   }
 });
+
+test('Themes: a fast scroll past a card ([in, out] in one callback) leaves its preview stopped', async () => {
+  const observers: { cb: (e: { isIntersecting: boolean }[]) => void }[] = [];
+  class FakeIO { constructor(cb: (e: { isIntersecting: boolean }[]) => void) { observers.push({ cb }); } observe() {} disconnect() {} }
+  (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeIO;
+  try {
+    const { root } = await mount();
+    observers[0]!.cb([{ isIntersecting: true }, { isIntersecting: false }]);
+    await tick();
+    assert.equal(root.querySelectorAll('[data-theme-card] iframe').length, 0);
+  } finally {
+    delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
+  }
+});

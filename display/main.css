@@ -70,7 +70,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --rule: #253042; --track: #253042; --tick: #2a3546; --tick-major: #4a5870; --cell-off: #253042;
   --load: #8ea8ff; --warm: #ff9e8a; --accent: #8ea8ff;
   --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --num-weight: 600; --glow: none;
-  --bracket: none; --panel-bg: #18202b; --panel-border: 1px solid #253042; --panel-top: 1px solid #253042; --panel-radius: 22px; --panel-flag: none;
+  --bracket: none; --panel-bg: #18202b; --occlude: #18202b; --panel-border: 1px solid #253042; --panel-top: 1px solid #253042; --panel-radius: 22px; --panel-flag: none;
   --cell-gap: 0px; --cell-w: 15.8px; --cell-h: 14px; --bar-radius: 7px; --range-cell-h: 12px;
 }
 /* "Daylight": light grey, ink type, one blue accent. */
@@ -113,13 +113,14 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --cell-off: rgba(255, 255, 255, 0.2);
   --load: #ffffff; --warm: #ffd29a; --accent: #ffffff;
   --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; --num-weight: 300; --glow: 0 2px 12px rgba(0, 0, 0, 0.3);
-  --bracket: none; --panel-bg: rgba(255, 255, 255, 0.12); --panel-border: 1px solid rgba(255, 255, 255, 0.28); --panel-top: 1px solid rgba(255, 255, 255, 0.28);
+  --bracket: none; --panel-bg: rgba(10, 14, 26, 0.3); --panel-border: 1px solid rgba(255, 255, 255, 0.24); --panel-top: 1px solid rgba(255, 255, 255, 0.24);
+  --occlude: transparent;   /* no solid colour behind a frosted panel */
   --panel-radius: 26px; --panel-blur: blur(24px); --panel-flag: none;
   --cell-gap: 0px; --cell-w: 15.8px; --cell-h: 10px; --bar-radius: 5px; --range-cell-h: 10px;
 }
-#app[data-theme="glass"] .decor {
-  background: radial-gradient(circle at 20% 30%, #e2875a, transparent 55%), radial-gradient(circle at 80% 70%, #3b6fb6, transparent 60%),
-              linear-gradient(135deg, #2b3f63, #1b2236);
+#app[data-theme="glass"] .decor {   /* deep enough that white text stays readable (4.5:1+) everywhere on it */
+  background: radial-gradient(circle at 20% 30%, #7a3f2b, transparent 55%), radial-gradient(circle at 80% 70%, #2a4f86, transparent 60%),
+              linear-gradient(135deg, #1d2b45, #141c2e);
 }
 /* "Editorial": warm black, cream serif numerals (Sitka ships with Windows), hairline rings, gold. */
 #app[data-theme="editorial"] {
@@ -169,11 +170,12 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   --num-font: "DSEG7 Classic", Bahnschrift, sans-serif; --ring-width: 12; --ring-cap: butt;
   --aqi-good: #1d2418; --aqi-fair: #1d2418; --aqi-poor: #1d2418; --aqi-bad: #1d2418;   /* a one-colour LCD */
 }
-#app[data-theme="watch"] .decor { background: linear-gradient(160deg, #b9c4a6, #9fab8c); }
+#app[data-theme="watch"] .decor { background: linear-gradient(160deg, #b9c4a6, #a6b294); }
 #app[data-theme="watch"] .decor-a { position: absolute; inset: 14px; border: 3px solid #2d3526; border-radius: 18px; }
 
 /* The theme backdrop layers (display/theme.ts): under the background photo, and over the slides. */
-#app .decor { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+#app .decor { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; transition: opacity 400ms ease; }
+#app:has(.bg-layer[data-on]) .decor { opacity: 0; }   /* a background photo replaces the theme's backdrop */
 #app .decor-over { display: none; }
 #app[data-theme="phosphor"] .decor-over { display: block; }
 /* The theme's background image (display/background.ts): under the slides, dimmed and blurred from the sliders. */
