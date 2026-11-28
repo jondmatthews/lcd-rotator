@@ -38,21 +38,21 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // only the control page this server serves (same origin) and non-browser tools (no Origin) may change things,
 // so a random website can't upload images, change settings or command the LCD.
 // Private reads (camera snapshots, photos, the home network, integration settings) are not open to any origin:
-// only the widget (Origin "null"), the control page (same origin) and non-browser tools may read them.
+// only the widget (Origin "file://" in iCUE, "null" elsewhere), the control page (same origin) and non-browser tools may read them.
 const PRIVATE = /^\/api\/(integrations|slides\/(unifi-camera|unifi-network|photo-frame))(\/|$)/;
 const refused = new Set<string>();
 function cors(req: http.IncomingMessage, res: http.ServerResponse): void {
   const origin = req.headers.origin;
   if (PRIVATE.test(new URL(req.url ?? '/', 'http://x').pathname)) {
     const host = req.headers.host ?? '';
-    const own = origin === undefined || origin === 'null' || origin === `http://${host}` || origin === `https://${host}`;
+    // the widget is a local page: iCUE's browser sends Origin "file://" (other file:// pages send "null")
+    const local = origin === undefined || origin === 'null' || origin === 'file://';
+    const own = local || origin === `http://${host}` || origin === `https://${host}`;
     if (!own) {   // no CORS headers: another website can't read the answer
       if (!refused.has(origin)) { refused.add(origin); console.warn(`private route refused for origin ${JSON.stringify(origin)} (host ${host})`); }
       return;
     }
-    // the widget sends Origin "null" (a file:// page) and iCUE's browser rejects "null" echoed back; "*" admits the
-    // same readers ("null" already covers every opaque origin), so answer it with "*"
-    res.setHeader('Access-Control-Allow-Origin', origin === undefined || origin === 'null' ? '*' : origin);
+    res.setHeader('Access-Control-Allow-Origin', local ? '*' : origin);
     res.setHeader('Vary', 'Origin');
   } else res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
