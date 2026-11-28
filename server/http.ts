@@ -113,6 +113,7 @@ export function createServer(opts: ServerOpts): http.Server {
   let ytdlpCached: Promise<{ version: string | null; managed: boolean }> | null = null;
   const videoDeps = {
     store, jobs, hub, dataDir: config.dataDir,
+    slideDefaults: (type: string) => Object.fromEntries((registry.get(type)?.settings ?? []).map((f) => [f.key, f.default])),
     ytdlpInfo: () => (ytdlpCached ??= (async () => {
       const bin = ytdlpBin();
       return { version: await ytdlpVersion(bin), managed: bin === path.join(config.dataDir, 'bin', 'yt-dlp') };
