@@ -1,7 +1,7 @@
 # Long Videos Continue Across Visits — Design
 
 Date: 2026-11-27
-Status: draft
+Status: approved 2026-11-27
 Parent: `2026-11-26-video-slides-design.md` (video slide, play modes, shared cursor, Duration cap).
 
 ## Intent
