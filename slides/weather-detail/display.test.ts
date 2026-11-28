@@ -10,7 +10,9 @@ const DETAIL = {
   day: { high: 58, low: 40, uv: 3, sunrise: '07:02', sunset: '17:31' },
   aqi: { value: 42, label: 'Good' },
 };
-async function mount(settings: Record<string, unknown>, prefs: Record<string, unknown> = { weatherUnits: 'F', clock24h: false }) {
+async function mount(where: { location?: unknown }, more: Record<string, unknown> = { weatherUnits: 'F', clock24h: false }) {
+  const settings = {};   // the place is a Setting (prefs.location), not per slide
+  const prefs = { ...more, location: where.location ?? null };
   const win = new Window();
   const root = win.document.createElement('section') as unknown as HTMLElement;
   win.document.body.appendChild(root as any);
@@ -26,7 +28,7 @@ async function mount(settings: Record<string, unknown>, prefs: Record<string, un
   return { root, m, win, asked };
 }
 
-test('asks for the slide\'s place in the weather units and shows now, the hours and the day', async () => {
+test('asks for the Settings place in the weather units and shows now, the hours and the day', async () => {
   const { root, m, win, asked } = await mount({ location: { name: 'Austin, Texas', lat: 30.27, lon: -97.74 } });
   assert.deepEqual(asked, ['/detail?lat=30.27&lon=-97.74&units=F']);
   assert.match(root.querySelector('.wd-temp')!.textContent!, /51°/);
@@ -51,10 +53,10 @@ test('no place yet: says where to pick one and asks for nothing', async () => {
   const win = new Window();
   const root = win.document.createElement('section') as unknown as HTMLElement;
   const asked: string[] = [];
-  const m = slide.mount(root, { settings: {}, prefs: { weatherUnits: 'C' }, now: () => 0, api: async (p: string) => { asked.push(p); return Response.json({}); }, log: { warn() {} } } as unknown as SlideContext);
+  const m = slide.mount(root, { settings: {}, prefs: { weatherUnits: 'C', location: null }, now: () => 0, api: async (p: string) => { asked.push(p); return Response.json({}); }, log: { warn() {} } } as unknown as SlideContext);
   m.show();
   await new Promise((r) => setTimeout(r, 30));
-  assert.match(root.textContent!, /Pick a place/);
+  assert.match(root.textContent!, /Set a weather location in Settings/);
   assert.deepEqual(asked, []);
   m.destroy();
   await win.happyDOM.close();

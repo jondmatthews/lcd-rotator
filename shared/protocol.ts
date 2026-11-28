@@ -4,7 +4,20 @@ import { DEFAULT_THEME, isTheme, THEMES, type Theme } from './themes.ts';
 export type Role = 'device' | 'preview' | 'browser';
 export type BootPath = 'live' | 'script-src' | 'cached' | 'dev';
 /** sensorUnits: PC sensor temperatures (stats slide, Sensors page). weatherUnits: the clock slide's weather. theme: every slide's look. */
-export interface Prefs { sensorUnits: 'C' | 'F'; weatherUnits: 'C' | 'F'; clock24h: boolean; theme: Theme }
+/** A place for the weather (Settings): every weather slide uses it. */
+export interface Location { name: string; lat: number; lon: number }
+/** location is always present (null when unset) in configs from the server; optional so older literals still type. */
+export interface Prefs { sensorUnits: 'C' | 'F'; weatherUnits: 'C' | 'F'; clock24h: boolean; theme: Theme; location?: Location | null }
+
+/** A valid place, or null. */
+export function toLocation(v: unknown): Location | null {
+  if (!isObj(v)) return null;
+  const { name, lat, lon } = v as Record<string, unknown>;
+  if (typeof name !== 'string' || !name.trim() || name.length > 200) return null;
+  if (typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90) return null;
+  if (typeof lon !== 'number' || !Number.isFinite(lon) || lon < -180 || lon > 180) return null;
+  return { name, lat, lon };
+}
 export interface SlideInstance {
   id: string;
   type: string;
@@ -139,6 +152,7 @@ export function normalizePrefs(raw: unknown): Prefs {
     weatherUnits: unit(p.weatherUnits) ?? legacy ?? 'C',
     clock24h: p.clock24h === true,
     theme: isTheme(p.theme) ? p.theme : DEFAULT_THEME,   // configs saved before themes have none
+    location: toLocation(p.location),
   };
 }
 

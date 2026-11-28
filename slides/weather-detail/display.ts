@@ -56,9 +56,8 @@ const weatherDetail: SlideModule = {
   name: 'Weather detail',
   description: 'Now, the next 12 hours, air quality, UV and sunrise for a place.',
   version: '1.0.0',
-  settings: [{ key: 'location', label: 'Place', kind: 'location', default: null }],
+  settings: [],   // the weather location is in Settings
   mount(root, ctx) {
-    let settings = ctx.settings;
     let prefs = ctx.prefs;
     let data: Detail | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -66,13 +65,13 @@ const weatherDetail: SlideModule = {
     const box = root.querySelector('.wd') as HTMLElement;
     const empty = root.querySelector('.wd-empty') as HTMLElement;
     const place = () => {
-      const l = settings.location as { name?: string; lat?: number; lon?: number } | null;
+      const l = prefs.location as { name?: string; lat?: number; lon?: number } | null | undefined;
       return l && typeof l.lat === 'number' && typeof l.lon === 'number' ? { name: String(l.name ?? ''), lat: l.lat, lon: l.lon } : null;
     };
 
     const render = () => {
       const p = place();
-      if (!p) { box.hidden = true; empty.hidden = false; empty.textContent = 'Pick a place for this slide on the Slides page'; return; }
+      if (!p) { box.hidden = true; empty.hidden = false; empty.textContent = 'Set a weather location in Settings'; return; }
       if (!data) { box.hidden = true; empty.hidden = false; empty.textContent = 'Getting the weather…'; return; }
       const d = data;
       const h24 = prefs.clock24h === true;
@@ -113,10 +112,10 @@ const weatherDetail: SlideModule = {
     return {
       show() { void load(); clearInterval(timer); timer = setInterval(() => { void load(); }, REFRESH_MS); },
       hide() { clearInterval(timer); },
-      update(s, p) {
-        const before = JSON.stringify([settings.location, prefs.weatherUnits]);
-        settings = s; prefs = p;
-        if (JSON.stringify([s.location, p.weatherUnits]) !== before) { data = null; void load(); } else render();
+      update(_s, p) {
+        const before = JSON.stringify([prefs.location, prefs.weatherUnits]);
+        prefs = p;
+        if (JSON.stringify([p.location, p.weatherUnits]) !== before) { data = null; void load(); } else render();
       },
       destroy() { clearInterval(timer); },
     };

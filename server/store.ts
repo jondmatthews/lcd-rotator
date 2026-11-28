@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  BG_DEFAULTS, BG_LIMITS, normalizeBackgrounds, normalizePrefs, SENSOR_ROLES,
+  BG_DEFAULTS, BG_LIMITS, normalizeBackgrounds, normalizePrefs, SENSOR_ROLES, toLocation,
   type Background, type DisplayConfig, type Prefs, type SensorInfo, type SensorMap, type SlideInstance,
 } from '../shared/protocol.ts';
 import { effectiveMap, emptySensorMap } from '../shared/sensor-roles.ts';
@@ -53,7 +53,7 @@ const SEED_SLIDES: SlideInstance[] = [
   { id: 'clock-1', type: 'clock-weather', enabled: true, durationSec: 20, settings: {} },
   { id: 'test-card-1', type: 'test-card', enabled: false, durationSec: 15, settings: { fps: 30 } },
 ];
-const SEED_PREFS: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: DEFAULT_THEME };
+const SEED_PREFS: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: DEFAULT_THEME, location: null };
 
 function validateSlides(slides: unknown): SlideInstance[] {
   if (!Array.isArray(slides)) throw new StoreError('slides must be an array');
@@ -81,7 +81,9 @@ function validatePrefs(p: Prefs): Prefs {
   if (p.weatherUnits !== 'C' && p.weatherUnits !== 'F') throw new StoreError('weatherUnits must be "C" or "F"');
   if (typeof p.clock24h !== 'boolean') throw new StoreError('clock24h must be a boolean');
   if (!isTheme(p.theme)) throw new StoreError(`theme must be one of ${THEMES.map((t) => t.id).join(', ')}`);
-  return { sensorUnits: p.sensorUnits, weatherUnits: p.weatherUnits, clock24h: p.clock24h, theme: p.theme };
+  const location = p.location === null || p.location === undefined ? null : toLocation(p.location);
+  if (p.location != null && !location) throw new StoreError('location must be { name, lat (-90 to 90), lon (-180 to 180) } or null');
+  return { sensorUnits: p.sensorUnits, weatherUnits: p.weatherUnits, clock24h: p.clock24h, theme: p.theme, location };
 }
 
 export function openStore(dbPath: string): Store {
@@ -131,6 +133,17 @@ export function openStore(dbPath: string): Store {
       if (meta('catalog') === undefined) putMeta.run('catalog', '[]');
       putMeta.run('schema', SCHEMA_VERSION);
     });
+  }
+  // The weather location moved from each weather slide to Settings (prefs): an older database takes the first
+  // slide's place, once (after that prefs has the key, even when cleared on purpose).
+  {
+    const v = meta('prefs');
+    const stored = v === undefined ? null : (JSON.parse(v) as Record<string, unknown> | null);
+    if (stored && typeof stored === 'object' && !('location' in stored)) {
+      const rows = selectSlides.all() as { settings: string }[];
+      const found = rows.map((r) => toLocation((JSON.parse(r.settings) as { location?: unknown }).location)).find((l) => l !== null) ?? null;
+      putMeta.run('prefs', JSON.stringify({ ...stored, location: found }));
+    }
   }
   if (meta('slidesVersion') === undefined) putMeta.run('slidesVersion', meta('version') ?? '1');
   const videos = videoMethods(db, {

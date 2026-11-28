@@ -29,7 +29,7 @@ export function isActive(f: SettingField, fields: SettingField[], value: Record<
 
 const placeLabel = (p: Place) => [p.name, p.admin1].filter(Boolean).join(', ');
 
-function LocationField(p: { field: SettingField; value: unknown; set(v: unknown): void; geocode?: Props['geocode'] }) {
+export function LocationField(p: { field: SettingField; value: unknown; set(v: unknown): void; geocode?: Props['geocode'] }) {
   const current = p.value as { name?: string } | null;
   const [q, setQ] = useState('');
   const [results, setResults] = useState<Place[]>([]);
