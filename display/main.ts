@@ -118,6 +118,7 @@ function makeContext(inst: SlideInstance, prefs: DisplayConfig['prefs']): SlideC
     },
     sensorList: () => [...sensorInfo.values()].map((x) => ({ ...x, value: sensors?.value(x.id) ?? x.value })),
     api: (path, init) => fetch(`${boot.serverUrl}/api/slides/${inst.type}${path}`, init),
+    apiUrl: (path) => `${boot.serverUrl}/api/slides/${inst.type}${path}`,
     durationSec: () => configSlides.find((s) => s.id === inst.id)?.durationSec ?? inst.durationSec,
     done: () => rotation.done(inst.id),
     log,

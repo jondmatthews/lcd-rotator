@@ -33,6 +33,8 @@ export interface SlideContext {
   sensorList(): SensorInfo[];
   /** fetch() against this slide type's own server part: `${server}/api/slides/${type}${path}` */
   api(path: string, init?: RequestInit): Promise<Response>;
+  /** The same address as a URL, for an <img src> (images from the slide's server part). */
+  apiUrl(path: string): string;
   /** The slide's Duration ("Show for") as it is now. The video slide uses it as the most each video plays. */
   durationSec(): number;
   /** self-timed slides call this when they're finished */

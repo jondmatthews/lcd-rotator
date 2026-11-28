@@ -141,6 +141,12 @@ export function rangeCell(now: number, low: number, high: number, n = RANGE_CELL
 /** a whole-degree reading with a real minus sign */
 const deg = (n: number) => `${n}°`.replace('-', '\u2212');
 
+/** A weather icon for a WMO code, for other slides (e.g. Weather detail): an inline SVG with the given class. */
+export const weatherIcon = (code: number | undefined, cls: string): string => {
+  const name = iconFor(code);
+  return name === null ? '' : `<svg class="${cls}" data-icon="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+};
+
 const iconSvg = (name: string | null) => name === null ? '' :
   `<svg class="cw-icon" data-icon="${name}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
