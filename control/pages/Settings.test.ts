@@ -32,6 +32,7 @@ async function mount(prefs: Prefs, backgrounds: Backgrounds = { instrument: null
     putBackground: async (theme: string, file: Blob) => { calls.push(['put', theme, file]); return { config: state.config }; },
     patchBackground: async (theme: string, p: unknown) => { calls.push(['patch', theme, p]); return { config: state.config }; },
     deleteBackground: async (theme: string) => { calls.push(['delete', theme]); return { config: state.config }; },
+    getTmdb: async () => ({ configured: true, hint: 'cdef' }),
   } as unknown as Api;
   roots.push(root);
   render(html`<${Settings} apiImpl=${fake} pollMs=${60_000} />`, root as any);
@@ -54,4 +55,11 @@ test('Settings: changing the clock format saves it', async () => {
   b.click();
   for (let i = 0; i < 50 && calls.length === 0; i++) await tick(10);
   assert.deepEqual(calls, [{ clock24h: false }]);
+});
+
+test('Settings: a Movie trailers card shows the saved TMDB key by its last 4 characters', async () => {
+  const { root } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
+  for (let i = 0; i < 50 && !/Key saved/.test(root.textContent!); i++) await tick(10);
+  assert.ok(root.querySelector('[aria-label="Movie trailers"]'));
+  assert.match(root.textContent!, /Key saved \(…cdef\)/);
 });

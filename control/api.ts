@@ -4,6 +4,7 @@ import type { RoleChoices } from '../shared/sensor-roles.ts';
 import type { Theme } from '../shared/themes.ts';
 import type { VideoInfo, VideoPatch } from '../shared/videos.ts';
 import type { YtImportResult, YtPlaylistPreview } from '../shared/youtube.ts';
+import type { TrailerFeed, TrailerFeedSettings } from '../shared/trailers.ts';
 import type {
   Command, DisplayConfig, Prefs, Role, SensorInfo, SensorMap, SensorRole, SlideInstance,
 } from '../shared/protocol.ts';
@@ -26,7 +27,11 @@ export interface VideosState {
   active: { id: string; status: 'downloading' | 'converting'; progress: number } | null;
   disk: { videosBytes: number; sourcesBytes: number };
   ytdlp: { version: string | null; managed: boolean };
+  /** the playlist's TMDB trailer feed, if it has one */
+  trailers: TrailerFeed | null;
+  tmdbConfigured: boolean;
 }
+export interface TmdbKeyState { configured: boolean; hint: string | null }
 
 export class ApiError extends Error {
   status: number;
@@ -93,6 +98,13 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
     retryVideo: (id: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/retry`),
     setVideoOrder: (videoIds: string[], expectedVersion: number, playlist = 'main') =>
       call<VideosState>('PUT', `/api/playlists/${encodeURIComponent(playlist)}/order`, { videoIds, expectedVersion }),
+    getTmdb: () => call<TmdbKeyState>('GET', '/api/tmdb'),
+    putTmdb: (key: string) => call<TmdbKeyState>('PUT', '/api/tmdb', { key }),
+    deleteTmdb: () => call<TmdbKeyState>('DELETE', '/api/tmdb'),
+    putTrailers: (playlist: string, s: TrailerFeedSettings) => call<{ trailers: TrailerFeed }>('PUT', `/api/playlists/${encodeURIComponent(playlist)}/trailers`, s),
+    deleteTrailers: (playlist: string) => call<{ trailers: null }>('DELETE', `/api/playlists/${encodeURIComponent(playlist)}/trailers`),
+    refreshTrailers: (playlist: string) =>
+      call<{ added: number; error: string | null; trailers: TrailerFeed | null }>('POST', `/api/playlists/${encodeURIComponent(playlist)}/trailers/refresh`),
     updateYtdlp: () => call<{ version: string }>('POST', '/api/yt-dlp/update'),
     playVideo: (videoId: string) => call<{ reached: number }>('POST', '/api/commands', { name: 'playVideo', videoId }),
     getState: () => call<State>('GET', '/api/state'),

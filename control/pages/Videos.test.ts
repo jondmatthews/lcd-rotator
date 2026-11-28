@@ -58,7 +58,7 @@ async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Part
   const calls: unknown[][] = [];
   let state: VideosState = { videos: opts.videos ?? [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 7, active: null,
     playlist: 'main', playlists: opts.playlists ?? [{ id: 'main', name: 'Main', count: 2 }],
-    disk: { videosBytes: 120 * 1024 ** 2, sourcesBytes: 340 * 1024 ** 2 }, ytdlp: { version: '2026.10.26', managed: false } };
+    disk: { videosBytes: 120 * 1024 ** 2, sourcesBytes: 340 * 1024 ** 2 }, ytdlp: { version: '2026.10.26', managed: false }, trailers: null, tmdbConfigured: false };
   const fake = {
     listVideos: async (pl = 'main') => { calls.push(['list', pl]); return { ...state, playlist: pl }; },
     createPlaylist: async (name: string) => { calls.push(['create', name]); return { playlist: { id: 'pnew00000', name } }; },
@@ -406,4 +406,26 @@ test('edit: not offered in "play N seconds" mode; switching a continuing video t
   btn(row('aaaaaaaaaa'), /^Save/).click();
   for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'patch'); i++) await tick(10);
   assert.deepEqual(calls.find((c) => c[0] === 'patch'), ['patch', 'aaaaaaaaaa', { mode: 'duration', resume: false }]);
+});
+
+// --- Plan 3e: trailer feeds -----------------------------------------------------------------------
+test('a playlist with a trailer feed shows it under the playlist bar; Refresh now asks the server', async () => {
+  const feed = { playlistId: 'main', fromYear: 1980, toYear: 1989, poolSize: 20, swapsPerDay: 5, lastRunAt: null, lastError: null };
+  const calls: unknown[][] = [];
+  const { root, btn } = await mount({ api: {
+    listVideos: async (pl = 'main') => { return { videos: [v('aaaaaaaaaa')], playlistVersion: 7, active: null, playlist: pl,
+      playlists: [{ id: 'main', name: 'Main', count: 1 }], disk: { videosBytes: 0, sourcesBytes: 0 }, ytdlp: { version: 'x', managed: false },
+      trailers: feed, tmdbConfigured: true }; },
+    refreshTrailers: async (pl: string) => { calls.push(['refresh', pl]); return { added: 2, error: null, trailers: feed }; },
+  } as Partial<Api> });
+  await until(() => /Trailers from TMDB/.test(root.textContent!));
+  assert.match(root.textContent!, /Trailers from TMDB · 1980–1989 · keeps 20, swaps 5 a day/);
+  btn(root, /Refresh now/).click();
+  await until(() => calls.some((c) => c[0] === 'refresh'));
+  assert.deepEqual(calls.find((c) => c[0] === 'refresh'), ['refresh', 'main']);
+});
+
+test('a playlist without a feed offers "Fill with movie trailers…"', async () => {
+  const { root, btn } = await mount();
+  assert.ok(btn(root, /Fill with movie trailers/));
 });
