@@ -90,6 +90,6 @@ export function validateVideoPatch(patch: unknown, durationSec: number | null, c
     if (durationSec !== null && next.endSec > durationSec) throw new Error('end must be within the video');
   }
   if (next.random && next.mode !== 'duration') throw new Error('random start only works with the "play N seconds" mode');
-  if (next.resume && next.mode === 'duration') throw new Error('continue across visits only works with "whole video" or "start to end"');
+  if (next.resume && next.mode === 'duration') throw new Error('continue across visits only works with "The whole video" or "From a start to an end"');
   return out;
 }
