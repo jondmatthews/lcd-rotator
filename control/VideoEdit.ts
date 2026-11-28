@@ -23,6 +23,7 @@ export function VideoEdit(p: { video: VideoInfo; api: Api; canPlay: boolean; onS
   const [end, setEnd] = useState(v.endSec !== null ? formatTime(v.endSec) : v.durationSec ? formatTime(floorTenth(v.durationSec)) : '');
   const [playSec, setPlaySec] = useState(String(v.playSec));
   const [random, setRandom] = useState(v.random);
+  const [resume, setResume] = useState(v.resume);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
@@ -65,6 +66,8 @@ export function VideoEdit(p: { video: VideoInfo; api: Api; canPlay: boolean; onS
       if (random !== v.random) patch.random = random;
     }
     if (mode !== 'duration' && v.random) patch.random = false;
+    if (mode !== 'duration' && resume !== v.resume) patch.resume = resume;
+    if (mode === 'duration' && v.resume) patch.resume = false;
     if (!Object.keys(patch).length) { p.onClose(); return; }
     setSaving(true);
     try {
@@ -116,6 +119,9 @@ export function VideoEdit(p: { video: VideoInfo; api: Api; canPlay: boolean; onS
       </div>
       <label class="field inline"><span class="field-label">Start at a random point each time</span>
         <input type="checkbox" class="switch" data-field="random" checked=${random} onChange=${(e: Event) => setRandom((e.target as HTMLInputElement).checked)} /></label>`}
+      ${mode !== 'duration' && html`<label class="field inline"><span class="field-label">Continue across visits</span>
+        <input type="checkbox" class="switch" data-field="resume" checked=${resume} onChange=${(e: Event) => setResume((e.target as HTMLInputElement).checked)} /></label>
+      <span class="field-hint">Each visit plays up to the slide's Duration, then the next visit picks up where it stopped.</span>`}
     </div>
     ${error && html`<div class="field-error" role="alert">${error}</div>`}
     <div class="panel-actions">

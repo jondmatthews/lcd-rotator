@@ -21,8 +21,9 @@ export type Backgrounds = Record<Theme, Background | null>;
 export const BG_DEFAULTS = { brightness: 0.15, blur: 6 } as const;
 export const BG_LIMITS = { brightness: [0.05, 0.4], blur: [0, 24] } as const;
 export type PlayMode = 'full' | 'segment' | 'duration';
-/** How a video plays on each visit: the whole thing, start→end, or playSec seconds from startSec (or a random point). */
-export interface PlaySettings { mode: PlayMode; startSec: number; endSec: number | null; playSec: number; random: boolean }
+/** How a video plays on each visit: the whole thing, start→end, or playSec seconds from startSec (or a random point).
+ *  resume: each visit keeps going from where the last one stopped (full/segment only). */
+export interface PlaySettings { mode: PlayMode; startSec: number; endSec: number | null; playSec: number; random: boolean; resume: boolean }
 /** A playable video as the display sees it (served from /media/videos/<file>). */
 export interface PlayItem extends PlaySettings { id: string; title: string; file: string; poster: string; durationSec: number }
 export interface Playlist { id: string; name: string; items: PlayItem[] }
@@ -148,12 +149,13 @@ const PLAY_MODES: readonly string[] = ['full', 'segment', 'duration'];
 function isPlayItem(v: unknown): v is PlayItem {
   return isObj(v) && isStr(v.id) && isStr(v.title) && isStr(v.file) && v.file !== '' && isStr(v.poster) && isNum(v.durationSec)
     && isStr(v.mode) && PLAY_MODES.includes(v.mode) && isNum(v.startSec) && (v.endSec === null || isNum(v.endSec))
-    && isNum(v.playSec) && typeof v.random === 'boolean';
+    && isNum(v.playSec) && typeof v.random === 'boolean' && (v.resume === undefined || typeof v.resume === 'boolean');
 }
 
 /** Playlists from any version: [] when missing (configs cached before videos); malformed entries dropped. */
 export function normalizePlaylists(raw: unknown): Playlist[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter((p): p is Obj => isObj(p) && isStr(p.id) && isStr(p.name) && Array.isArray(p.items))
-    .map((p) => ({ id: p.id as string, name: p.name as string, items: (p.items as unknown[]).filter(isPlayItem) }));
+    .map((p) => ({ id: p.id as string, name: p.name as string,
+      items: (p.items as unknown[]).filter(isPlayItem).map((x) => ({ ...x, resume: x.resume === true })) }));   // resume: missing before Plan 3d
 }

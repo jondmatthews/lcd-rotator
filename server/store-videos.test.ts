@@ -39,8 +39,8 @@ test('addVideo: defaults, a fresh id, queued, appended to main', () => {
   assert.equal(v.error, null);
   assert.equal(v.file, null);
   assert.equal(v.fit, 'whole');
-  assert.deepEqual({ mode: v.mode, startSec: v.startSec, endSec: v.endSec, playSec: v.playSec, random: v.random },
-    { mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false });
+  assert.deepEqual({ mode: v.mode, startSec: v.startSec, endSec: v.endSec, playSec: v.playSec, random: v.random, resume: v.resume },
+    { mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false });
   assert.deepEqual(s.getVideo(v.id), v);
   assert.equal(s.getVideo('ffffffffff'), null);
   s.close();
@@ -70,7 +70,7 @@ test('a video is playable only once it has an output; job progress never bumps t
   assert.ok(c.version > v0);
   assert.deepEqual(c.playlists[0]!.items, [{
     id: v.id, title: 'Clip', file: output(1).file, poster: output(1).poster, durationSec: 60,
-    mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false,
+    mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false,
   }]);
   // a re-convert reports the files it replaces
   assert.deepEqual(s.setVideoOutput(v.id, output(2)).previous, { file: output(1).file, poster: output(1).poster });
@@ -255,4 +255,27 @@ test('listVideos() with no playlist lists every video; addVideo into an unknown 
   assert.deepEqual(s.listVideos('main').map((v) => v.id), [a.id]);
   assert.throws(() => s.addVideo({ ...upload('C'), playlistId: 'pffffffff' }), StoreMissing);
   s.close();
+});
+
+test('resume: stored, sent on the PlayItem, and an existing videos table gains the column', () => {
+  const db = tmpDb();
+  const s = openStore(db);
+  const v = s.addVideo(upload('Long'));
+  s.setVideoOutput(v.id, output(1));
+  s.setVideoJob(v.id, { status: 'ready', progress: 1 });
+  assert.equal(s.getVideo(v.id)!.resume, false);
+  s.patchVideo(v.id, { resume: true });
+  assert.equal(s.getVideo(v.id)!.resume, true);
+  assert.equal(s.getConfig().playlists[0]!.items[0]!.resume, true);
+  assert.throws(() => s.patchVideo(v.id, { resume: true, mode: 'duration' }), StoreError);
+  s.close();
+  // A database from before the column existed: the video reads back with resume off.
+  const raw = new DatabaseSync(db);
+  raw.exec('ALTER TABLE videos DROP COLUMN resume');
+  raw.close();
+  const s2 = openStore(db);
+  assert.equal(s2.getVideo(v.id)!.resume, false);
+  s2.patchVideo(v.id, { resume: true });
+  assert.equal(s2.getVideo(v.id)!.resume, true);
+  s2.close();
 });

@@ -20,12 +20,17 @@ export const STALL_MS = 8000;    // no progress this long (including the first l
 export const CHECK_MS = 500;
 export const MAX_FAILS = 3;      // a visit gives up after this many failures in a row
 const END_SLACK = 0.05;
+export const RESUME_REWIND_SEC = 2;   // a continuing video picks up this much before where it stopped
 
-/** Where an item starts and stops, in seconds. `maxSec` (the slide's Duration) caps how long it plays. */
-export function playRange(item: PlayItem, rand: () => number, maxSec: number | null = null): { start: number; end: number } {
-  const r = itemRange(item, rand);
+/** Where an item starts and stops, in seconds. `maxSec` (the slide's Duration) caps how long it plays.
+ *  `from`: a continuing video's bookmark; it starts RESUME_REWIND_SEC before it (never before its own start). */
+export function playRange(item: PlayItem, rand: () => number, maxSec: number | null = null, from: number | null = null): { start: number; end: number } {
+  const own = itemRange(item, rand);
+  const r = from === null ? own : { start: Math.max(own.start, from - RESUME_REWIND_SEC), end: own.end };
   return maxSec !== null && maxSec > 0 ? { start: r.start, end: Math.min(r.end, r.start + maxSec) } : r;
 }
+
+const tenth = (t: number) => Math.round(t * 10) / 10;
 
 function itemRange(item: PlayItem, rand: () => number): { start: number; end: number } {
   const d = item.durationSec;
@@ -61,6 +66,15 @@ export class VisitPlayer {
   private finishing = false;
   private item: PlayItem | null = null;
   private range = { start: 0, end: 0 };
+  private pl = '';
+  /** The item's own end, before the Duration cap. */
+  private ownEnd = 0;
+  /** A continuing video's bookmark it started from (null: from its start). */
+  private from: number | null = null;
+  /** Paused past the cap: playing on to its own end (Resume cuts it where it is). */
+  private overrun = false;
+  /** A continuing video got to its own end on this play (paused, it may be looping): nothing left to resume. */
+  private reachedEnd = false;
   private played = 0;
   private fails = 0;
   private failed = new Set<string>();
@@ -68,7 +82,7 @@ export class VisitPlayer {
   private lastTime = 0;
   private lastProgressAt = 0;
   private unsubscribe: (() => void) | null = null;
-  private readonly onEnded = () => { if (this.live) this.itemEnded(); };
+  private readonly onEnded = () => { if (this.live) this.itemEnded(true); };
   private readonly onError = () => { if (this.live) this.fail('error'); };
 
   constructor(o: VisitOpts) {
@@ -97,6 +111,8 @@ export class VisitPlayer {
 
   /** Leave the screen: stop, and release the decoder so memory doesn't build up visit after visit. */
   stop(): void {
+    const wasLive = this.live;
+    const item = this.item;
     this.active = false;
     this.finishing = false;
     this.item = null;
@@ -104,6 +120,7 @@ export class VisitPlayer {
     this.unsubscribe?.();
     this.unsubscribe = null;
     const v = this.o.video;
+    if (wasLive && item?.resume && !this.reachedEnd) this.o.media.hold(this.pl, item, Math.max(tenth(v.currentTime), this.from ?? 0));   // hidden part-way
     v.pause();
     v.removeAttribute('src');
     v.load();
@@ -115,9 +132,15 @@ export class VisitPlayer {
     const items = this.o.media.items(this.o.playlistId());
     if (this.played >= this.o.itemsPerVisit()) { this.finish(); return; }
     if (!items.length || this.fails >= MAX_FAILS || this.failed.size >= items.length) { this.finishSoon(); return; }
-    const item = this.o.media.next(this.o.playlistId())!;
+    this.pl = this.o.playlistId();
+    const item = this.o.media.next(this.pl)!;
+    const rand = this.o.rand ?? Math.random;
     this.item = item;
-    this.range = playRange(item, this.o.rand ?? Math.random, this.o.maxItemSec());
+    this.from = this.bookmarkFor(item, rand);
+    this.overrun = false;
+    this.reachedEnd = false;
+    this.range = playRange(item, rand, this.o.maxItemSec(), this.from);
+    this.ownEnd = playRange(item, rand).end;
     const v = this.o.video;
     v.setAttribute('src', `${this.o.media.url(item.file)}#t=${this.range.start}`);
     this.lastTime = v.currentTime;
@@ -125,6 +148,17 @@ export class VisitPlayer {
     this.startPlayback();
     this.o.media.playing(item.id);
     this.schedule();
+  }
+
+  /** Where this item resumes from, if it continues across visits and its bookmark still fits. A bookmark for
+   *  this video that no longer fits (re-converted, range changed, resume off) is dropped. */
+  private bookmarkFor(item: PlayItem, rand: () => number): number | null {
+    const b = this.o.media.bookmark(this.pl);
+    if (!b || b.videoId !== item.id) return null;
+    const own = playRange(item, rand);
+    if (item.resume && b.file === item.file && b.atSec > own.start && b.atSec < own.end) return b.atSec;
+    this.o.media.clearBookmark(this.pl);
+    return null;
   }
 
   private startPlayback(): void {
@@ -143,11 +177,32 @@ export class VisitPlayer {
     const t = this.o.video.currentTime;
     if (t > this.lastTime + 0.01) { this.lastTime = t; this.lastProgressAt = now; }
     else if (now - this.lastProgressAt >= STALL_MS) { this.fail('stalled'); return; }
-    if (t >= this.range.end - END_SLACK) { this.itemEnded(); return; }
+    const end = this.overrun && this.o.isPaused() ? this.ownEnd : this.range.end;
+    if (t >= end - END_SLACK) { this.itemEnded(); return; }
     this.schedule();
   }
 
-  private itemEnded(): void {
+  /** `atVideoEnd`: the element's ended event, so the cap can't have cut it off. */
+  private itemEnded(atVideoEnd = false): void {
+    const item = this.item!;
+    const t = this.o.video.currentTime;
+    const cut = item.resume && !this.reachedEnd && !atVideoEnd && this.range.end < this.ownEnd - END_SLACK && t < this.ownEnd - END_SLACK;
+    if (cut && this.o.isPaused()) {
+      // Paused rotation: a continuing video keeps going to its own end, then loops like any other.
+      this.overrun = true;
+      this.schedule();
+      return;
+    }
+    if (cut) {
+      // Cut off by the Duration (or by Resume during an overrun): the playlist stays on it, and this visit ends here.
+      this.o.media.hold(this.pl, item, tenth(Math.max(t, this.range.end)));
+      this.finish();
+      return;
+    }
+    if (item.resume) {
+      this.reachedEnd = true;
+      if (this.o.media.bookmark(this.pl)?.videoId === item.id) this.o.media.clearBookmark(this.pl);
+    }
     if (this.o.isPaused()) {
       // Paused rotation: stay on this video, looping its range.
       const v = this.o.video;

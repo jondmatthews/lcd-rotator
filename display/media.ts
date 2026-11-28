@@ -15,7 +15,15 @@ export interface MediaApi {
   onChange(cb: () => void): () => void;
   /** "Play now" moved the cursor: a slide showing this playlist should start over. */
   onJump(cb: (playlistId: string) => void): () => void;
+  /** Where a continuing video stopped in this playlist, or null. */
+  bookmark(playlistId: string): Bookmark | null;
+  /** A continuing video was cut off at atSec: it plays next, from there. Ignored unless `item` is the
+   *  video next() last returned for this playlist (Play now since then wins). */
+  hold(playlistId: string, item: PlayItem, atSec: number): void;
+  clearBookmark(playlistId: string): void;
 }
+/** Where a continuing video stopped; `file` ties it to one conversion of the video. */
+export interface Bookmark { videoId: string; file: string; atSec: number }
 export interface Media extends MediaApi {
   setPlaylists(p: Playlist[]): void;
   jumpTo(playlistId: string, videoId: string): boolean;
@@ -23,7 +31,7 @@ export interface Media extends MediaApi {
 }
 
 const KEY = 'rotator.videoCursor';
-interface Cursor { nextId: string | null; nextIndex: number }
+interface Cursor { nextId: string | null; nextIndex: number; bookmark?: Bookmark }
 
 /** The playlist a video slide is set to (Main when unset). */
 export const playlistSetting = (s: SlideInstance): string => (typeof s.settings.playlist === 'string' && s.settings.playlist ? s.settings.playlist : 'main');
@@ -46,6 +54,11 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
     const parsed: unknown = raw ? JSON.parse(raw) : {};
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) cursors = parsed as Record<string, Cursor>;
   } catch { /* a damaged value: start from the top */ }
+  /** The video next() last handed out per playlist; cleared by Play now. In memory only: a reload starts fresh. */
+  const taken = new Map<string, string>();
+  const isBookmark = (b: unknown): b is Bookmark => typeof b === 'object' && b !== null
+    && typeof (b as Bookmark).videoId === 'string' && typeof (b as Bookmark).file === 'string'
+    && typeof (b as Bookmark).atSec === 'number' && Number.isFinite((b as Bookmark).atSec);
   const save = () => { try { o.storage?.setItem(KEY, JSON.stringify(cursors)); } catch { /* storage full: keep going in memory */ } };
 
   /** Index of the next video: the remembered one if it's still there, else whatever now sits at its old position. */
@@ -75,7 +88,9 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
       if (!items.length) return null;
       const i = nextIndex(id, items);
       const after = (i + 1) % items.length;
-      cursors[id] = { nextId: items[after]!.id, nextIndex: after };
+      const bookmark = cursors[id]?.bookmark;
+      cursors[id] = { nextId: items[after]!.id, nextIndex: after, ...(bookmark ? { bookmark } : {}) };
+      taken.set(id, items[i]!.id);
       save();
       return items[i]!;
     },
@@ -83,7 +98,9 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
       const items = lists.get(id) ?? [];
       const i = items.findIndex((x) => x.id === videoId);
       if (i < 0) return false;
-      cursors[id] = { nextId: videoId, nextIndex: i };
+      const bookmark = cursors[id]?.bookmark;   // Play now restarts its own video; another video keeps its place
+      cursors[id] = { nextId: videoId, nextIndex: i, ...(bookmark && bookmark.videoId !== videoId ? { bookmark } : {}) };
+      taken.delete(id);
       save();
       for (const cb of jumpCbs) cb(id);
       return true;
@@ -96,6 +113,23 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
       o.onPlaying(videoId);
     },
     nowPlaying: () => current,
+    bookmark(id) {
+      const b = cursors[id]?.bookmark;
+      return isBookmark(b) ? { videoId: b.videoId, file: b.file, atSec: b.atSec } : null;
+    },
+    hold(id, item, atSec) {
+      if (taken.get(id) !== item.id) return;
+      const i = (lists.get(id) ?? []).findIndex((x) => x.id === item.id);
+      if (i < 0) return;
+      cursors[id] = { nextId: item.id, nextIndex: i, bookmark: { videoId: item.id, file: item.file, atSec } };
+      save();
+    },
+    clearBookmark(id) {
+      const c = cursors[id];
+      if (!c?.bookmark) return;
+      delete c.bookmark;
+      save();
+    },
     onChange(cb) { changeCbs.add(cb); return () => { changeCbs.delete(cb); }; },
     onJump(cb) { jumpCbs.add(cb); return () => { jumpCbs.delete(cb); }; },
   };

@@ -65,6 +65,9 @@ export function videoTables(db: DatabaseSync): void {
   // Plan 3b: creation order, so playlists list Main first and then in the order they were made.
   const cols = (db.prepare('PRAGMA table_info(playlists)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('created_at')) db.exec('ALTER TABLE playlists ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+  // Plan 3d: a video can continue across visits.
+  const vcols = (db.prepare('PRAGMA table_info(videos)').all() as { name: string }[]).map((c) => c.name);
+  if (!vcols.includes('resume')) db.exec('ALTER TABLE videos ADD COLUMN resume INTEGER NOT NULL DEFAULT 0');
   db.prepare('INSERT OR IGNORE INTO playlists (id, name) VALUES (?, ?)').run(MAIN_PLAYLIST.id, MAIN_PLAYLIST.name);
 }
 
@@ -73,14 +76,14 @@ export const PLAYLIST_NAME_MAX = 40;
 interface Row {
   id: string; title: string; source: string; source_url: string | null; status: string; progress: number; error: string | null;
   duration_sec: number | null; width: number | null; height: number | null; file: string | null; poster: string | null; bytes: number;
-  fit: string; mode: string; start_sec: number; end_sec: number | null; play_sec: number; random: number; created_at: number;
+  fit: string; mode: string; start_sec: number; end_sec: number | null; play_sec: number; random: number; resume: number; created_at: number;
 }
 
 const toInfo = (r: Row): VideoInfo => ({
   id: r.id, title: r.title, source: r.source as VideoInfo['source'], sourceUrl: r.source_url, status: r.status as VideoStatus,
   progress: r.progress, error: r.error, durationSec: r.duration_sec, width: r.width, height: r.height, file: r.file, poster: r.poster,
   bytes: r.bytes, fit: r.fit as VideoFit, mode: r.mode as PlayMode, startSec: r.start_sec, endSec: r.end_sec, playSec: r.play_sec,
-  random: r.random === 1, createdAt: r.created_at,
+  random: r.random === 1, resume: r.resume === 1, createdAt: r.created_at,
 });
 
 export function videoMethods(db: DatabaseSync, d: Deps): VideoStore {
@@ -130,7 +133,7 @@ export function videoMethods(db: DatabaseSync, d: Deps): VideoStore {
   };
   const toItem = (v: VideoInfo): PlayItem => ({
     id: v.id, title: v.title, file: v.file!, poster: v.poster ?? '', durationSec: v.durationSec ?? 0,
-    mode: v.mode, startSec: v.startSec, endSec: v.endSec, playSec: v.playSec, random: v.random,
+    mode: v.mode, startSec: v.startSec, endSec: v.endSec, playSec: v.playSec, random: v.random, resume: v.resume,
   });
 
   return {
@@ -225,8 +228,8 @@ export function videoMethods(db: DatabaseSync, d: Deps): VideoStore {
       try { p = validateVideoPatch(patch, v.durationSec, v); } catch (e) { throw new StoreError(e instanceof Error ? e.message : String(e)); }
       const next = { ...v, ...p };
       d.tx(() => {
-        db.prepare('UPDATE videos SET title = ?, fit = ?, mode = ?, start_sec = ?, end_sec = ?, play_sec = ?, random = ? WHERE id = ?')
-          .run(next.title, next.fit, next.mode, next.startSec, next.endSec, next.playSec, next.random ? 1 : 0, id);
+        db.prepare('UPDATE videos SET title = ?, fit = ?, mode = ?, start_sec = ?, end_sec = ?, play_sec = ?, random = ?, resume = ? WHERE id = ?')
+          .run(next.title, next.fit, next.mode, next.startSec, next.endSec, next.playSec, next.random ? 1 : 0, next.resume ? 1 : 0, id);
         d.bump();
       });
       return { video: must(id), refit: next.fit !== v.fit };

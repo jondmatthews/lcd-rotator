@@ -8,7 +8,7 @@ import type { PlayItem, Prefs } from '../../shared/protocol.ts';
 
 const prefs: Prefs = { sensorUnits: 'C', weatherUnits: 'C', clock24h: true, theme: 'instrument' };
 const item = (id: string): PlayItem => ({ id, title: id, file: `${id}.webm`, poster: `${id}.jpg`, durationSec: 10,
-  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false });
+  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false });
 
 function mount(o: { thumb?: boolean; settings?: Record<string, unknown>; items?: PlayItem[] } = {}) {
   const win = new Window();

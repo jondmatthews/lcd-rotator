@@ -28,6 +28,10 @@ export function statusText(v: VideoInfo): string {
 }
 
 export function modeSummary(v: VideoInfo): string {
+  return v.resume ? `${playSummary(v)} · continues across visits` : playSummary(v);
+}
+
+function playSummary(v: VideoInfo): string {
   switch (v.mode) {
     case 'segment': return `${formatTime(v.startSec)}–${formatTime(v.endSec ?? v.durationSec ?? 0)}`;
     case 'duration': return `${v.playSec} s from ${v.random ? 'a random point' : formatTime(v.startSec)}`;

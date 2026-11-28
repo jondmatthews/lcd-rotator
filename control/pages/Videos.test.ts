@@ -38,6 +38,11 @@ test('modeSummary', () => {
   assert.equal(modeSummary(v('a', { mode: 'duration', random: true, playSec: 20 })), '20 s from a random point');
 });
 
+test('modeSummary says when a video continues across visits', () => {
+  assert.equal(modeSummary(v('a', { resume: true })), 'Whole video · continues across visits');
+  assert.equal(modeSummary(v('a', { mode: 'segment', startSec: 5, endSec: 83, resume: true })), '0:05–1:23 · continues across visits');
+});
+
 test('pollInterval: every second while anything is working, else every 10 s', () => {
   assert.equal(pollInterval([v('a'), v('b', { status: 'failed' })]), 10_000);
   for (const status of ['queued', 'downloading', 'converting'] as const) assert.equal(pollInterval([v('a'), v('b', { status })]), 1000);
@@ -369,4 +374,36 @@ test('Cancel closes the import dialog and keeps the link', async () => {
   assert.equal(root.querySelector('[role="dialog"]'), null);
   assert.equal(linkValue(root), PL_LINK);
   assert.ok(!calls.some((c) => c[0] === 'import'));
+});
+
+// --- Plan 3d: continue across visits --------------------------------------------------------------
+test('edit: "Continue across visits" is offered for whole video and start-to-end, and saves', async () => {
+  const { root, row, btn, calls } = await mount({ canPlay: false });
+  btn(row('aaaaaaaaaa'), /^Edit/).click();
+  await tick();
+  const box = root.querySelector('input[data-field="resume"]') as unknown as HTMLInputElement;
+  assert.ok(box, 'offered for the whole video');
+  assert.equal(box.checked, false);
+  assert.match(root.textContent!, /Continue across visits/);
+  box.checked = true;
+  box.dispatchEvent(new (globalThis as any).Event('change', { bubbles: true }));
+  await tick();
+  btn(row('aaaaaaaaaa'), /^Save/).click();
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'patch'); i++) await tick(10);
+  assert.deepEqual(calls.find((c) => c[0] === 'patch'), ['patch', 'aaaaaaaaaa', { resume: true }]);
+});
+
+test('edit: not offered in "play N seconds" mode; switching a continuing video there turns it off', async () => {
+  const { root, row, btn, calls } = await mount({ canPlay: false, videos: [v('aaaaaaaaaa', { resume: true }), v('bbbbbbbbbb')] });
+  btn(row('aaaaaaaaaa'), /^Edit/).click();
+  await tick();
+  assert.equal((root.querySelector('input[data-field="resume"]') as unknown as HTMLInputElement).checked, true);
+  const mode = root.querySelector('select[data-field="mode"]') as unknown as HTMLSelectElement;
+  mode.value = 'duration';
+  mode.dispatchEvent(new (globalThis as any).Event('change', { bubbles: true }));
+  await tick();
+  assert.equal(root.querySelector('input[data-field="resume"]'), null);
+  btn(row('aaaaaaaaaa'), /^Save/).click();
+  for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'patch'); i++) await tick(10);
+  assert.deepEqual(calls.find((c) => c[0] === 'patch'), ['patch', 'aaaaaaaaaa', { mode: 'duration', resume: false }]);
 });

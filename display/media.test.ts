@@ -4,7 +4,7 @@ import { createMedia, findVideoSlide } from './media.ts';
 import type { PlayItem, Playlist, SlideInstance } from '../shared/protocol.ts';
 
 const item = (id: string): PlayItem => ({ id, title: id, file: `${id}.webm`, poster: `${id}.jpg`, durationSec: 10,
-  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false });
+  mode: 'full', startSec: 0, endSec: null, playSec: 30, random: false, resume: false });
 const main = (...ids: string[]): Playlist[] => [{ id: 'main', name: 'Main', items: ids.map(item) }];
 function memStorage(): Storage {
   const m = new Map<string, string>();
@@ -152,4 +152,81 @@ test('each playlist keeps its own place', () => {
   assert.equal(m.next('p1')?.id, 'X');
   assert.equal(m.next('main')?.id, 'B');
   assert.equal(m.next('p1')?.id, 'Y');
+});
+
+// --- Plan 3d: where a continuing video stopped ----------------------------------------------------
+test('hold puts the video back as next and remembers where it stopped; it survives a reload', () => {
+  const s = memStorage();
+  const m = mk(s);
+  m.setPlaylists(main('A', 'B', 'C'));
+  const a = m.next('main')!;
+  assert.equal(m.bookmark('main'), null);
+  m.hold('main', a, 42);
+  assert.equal(m.peek('main')?.id, 'A');
+  assert.deepEqual(m.bookmark('main'), { videoId: 'A', file: 'A.webm', atSec: 42 });
+  const m2 = mk(s);
+  m2.setPlaylists(main('A', 'B', 'C'));
+  assert.equal(m2.peek('main')?.id, 'A');
+  assert.deepEqual(m2.bookmark('main'), { videoId: 'A', file: 'A.webm', atSec: 42 });
+});
+
+test('next keeps the bookmark; clearBookmark forgets it and leaves the cursor alone', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.hold('main', m.next('main')!, 42);
+  assert.equal(m.next('main')?.id, 'A');
+  assert.deepEqual(m.bookmark('main'), { videoId: 'A', file: 'A.webm', atSec: 42 }, 'still there while A plays again');
+  m.clearBookmark('main');
+  assert.equal(m.bookmark('main'), null);
+  assert.equal(m.peek('main')?.id, 'B');
+});
+
+test('hold is ignored once Play now moved the cursor', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  const a = m.next('main')!;
+  m.jumpTo('main', 'C');
+  m.hold('main', a, 42);
+  assert.equal(m.peek('main')?.id, 'C');
+  assert.equal(m.bookmark('main'), null);
+});
+
+test('hold is ignored for a video next() did not just hand out', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.next('main');
+  m.hold('main', item('B'), 42);
+  assert.equal(m.peek('main')?.id, 'B');
+  assert.equal(m.bookmark('main'), null);
+});
+
+test('Play now on that video drops its bookmark; Play now on another video keeps it', () => {
+  const m = mk();
+  m.setPlaylists(main('A', 'B', 'C'));
+  m.hold('main', m.next('main')!, 42);
+  m.jumpTo('main', 'B');
+  assert.deepEqual(m.bookmark('main'), { videoId: 'A', file: 'A.webm', atSec: 42 });
+  m.jumpTo('main', 'A');
+  assert.equal(m.bookmark('main'), null);
+});
+
+test('each playlist keeps its own bookmark', () => {
+  const m = mk();
+  m.setPlaylists([...main('A', 'B'), { id: 'p1', name: 'Game day', items: [item('X'), item('Y')] }]);
+  m.hold('main', m.next('main')!, 5);
+  m.hold('p1', m.next('p1')!, 7);
+  assert.equal(m.bookmark('main')?.videoId, 'A');
+  assert.equal(m.bookmark('p1')?.atSec, 7);
+  m.clearBookmark('p1');
+  assert.equal(m.bookmark('main')?.atSec, 5);
+});
+
+test('a stored cursor from before bookmarks still loads; a damaged bookmark reads as none', () => {
+  const s = memStorage();
+  s.setItem('rotator.videoCursor', JSON.stringify({ main: { nextId: 'B', nextIndex: 1 }, p1: { nextId: 'X', nextIndex: 0, bookmark: { videoId: 'X', atSec: 'soon' } } }));
+  const m = mk(s);
+  m.setPlaylists([...main('A', 'B'), { id: 'p1', name: 'Game day', items: [item('X'), item('Y')] }]);
+  assert.equal(m.peek('main')?.id, 'B');
+  assert.equal(m.bookmark('main'), null);
+  assert.equal(m.bookmark('p1'), null);
 });
