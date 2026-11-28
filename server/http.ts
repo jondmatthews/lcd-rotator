@@ -37,8 +37,18 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // Reads are open to any origin: the widget runs from a file:// page (Origin "null") on the PC. Writes are not:
 // only the control page this server serves (same origin) and non-browser tools (no Origin) may change things,
 // so a random website can't upload images, change settings or command the LCD.
-function cors(res: http.ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+// Private reads (camera snapshots, photos, the home network, integration settings) are not open to any origin:
+// only the widget (Origin "null"), the control page (same origin) and non-browser tools may read them.
+const PRIVATE = /^\/api\/(integrations|slides\/(unifi-camera|unifi-network|photo-frame))(\/|$)/;
+function cors(req: http.IncomingMessage, res: http.ServerResponse): void {
+  const origin = req.headers.origin;
+  if (PRIVATE.test(new URL(req.url ?? '/', 'http://x').pathname)) {
+    const host = req.headers.host ?? '';
+    const own = origin === undefined || origin === 'null' || origin === `http://${host}` || origin === `https://${host}`;
+    if (!own) return;   // no CORS headers: another website can't read the answer
+    res.setHeader('Access-Control-Allow-Origin', origin ?? '*');
+    res.setHeader('Vary', 'Origin');
+  } else res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
@@ -356,7 +366,7 @@ export function createServer(opts: ServerOpts): http.Server {
   }
 
   const server = http.createServer((req, res) => {
-    cors(res);
+    cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
     if (crossSiteWrite(req)) { sendJson(res, 403, { error: 'changes are only accepted from this server\'s own control page' }); req.resume(); return; }
     route(req, res).catch((e: unknown) => {
@@ -381,6 +391,7 @@ export function createServer(opts: ServerOpts): http.Server {
         secret: (name) => store.secret(name),
         sensorValues: () => hub.sensorValues(),
         sensorMap: () => store.getSensorState().map,
+        slideIds: () => store.getConfig().slides.map((s) => s.id),
         normalizePhoto: opts.normalizePhoto ?? ((b: Buffer) => realNormalizePhoto(b, { ffmpegPath: config.ffmpegPath })),
         unifi,
         log: (msg) => console.log(`[${part.type}] ${msg}`),

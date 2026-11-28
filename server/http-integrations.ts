@@ -48,6 +48,11 @@ export async function handleIntegrations(req: http.IncomingMessage, res: http.Se
     if (!KEY_RE.test(key)) throw new HttpError(400, "that doesn't look like an API key");
     changes.push([k, key]);
   }
+  // A new console address never inherits the keys: they would be sent to whatever answers there.
+  const newHost = changes.find(([k]) => k === 'unifiHost');
+  if (newHost && (newHost[1] ?? DEFAULT_UNIFI_HOST) !== unifiHost(store)) {
+    for (const k of ['unifiNetworkKey', 'unifiProtectKey']) if (!changes.some(([c]) => c === k)) changes.push([k, null]);
+  }
   for (const [k, v] of changes) store.setSecret(k, v);
   sendJson(res, 200, view());
   return true;

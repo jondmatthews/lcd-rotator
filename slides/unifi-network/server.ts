@@ -17,9 +17,12 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 /** The gateway: the device with the gateway feature, else one whose model is a UniFi gateway. */
 export function pickGateway(devices: Obj[]): Obj | null {
   return devices.find((d) => Array.isArray(d.features) && d.features.includes('gateway'))
-    ?? devices.find((d) => typeof d.model === 'string' && /^(UDM|UDR|UDW|UCG|UXG|USG|UX\b|Dream|Cloud Gateway|Gateway)/i.test(d.model))
+    ?? devices.find((d) => typeof d.model === 'string' && /^(UDM|UDR|UDW|UCG|UXG|USG|UX\d*\b|EFG|Dream|Cloud Gateway|Gateway)/i.test(d.model))
     ?? null;
 }
+
+/** Numbers older than this, with only failures since, are dropped rather than shown as current. */
+const STALE_MS = 30_000;
 
 export function createNetworkServer(): SlideServerPart & { sample(): Promise<void> } {
   let ctx: SlidePartContext | null = null;
@@ -29,9 +32,10 @@ export function createNetworkServer(): SlideServerPart & { sample(): Promise<voi
   let devicesAt = -Infinity;
   let clients: number | null = null;
   let clientsAt = -Infinity;
-  let latest: { down: number; up: number; uptimeSec: number | null; cpu: number | null; mem: number | null } | null = null;
+  let latest: { down: number | null; up: number | null; uptimeSec: number | null; cpu: number | null; mem: number | null } | null = null;
   const history: [number, number, number][] = [];
   let error: string | null = null;
+  let lastOkAt: number | null = null;
   let sampling = false;
 
   const part = {
@@ -45,17 +49,21 @@ export function createNetworkServer(): SlideServerPart & { sample(): Promise<voi
         if (now - devicesAt >= DEVICES_EVERY_MS) { devices = listOf(await ctx.unifi.json('network', `/sites/${site}/devices?limit=200`)); devicesAt = now; }
         if (now - clientsAt >= CLIENTS_EVERY_MS) { clients = totalOf(await ctx.unifi.json('network', `/sites/${site}/clients?limit=1`)); clientsAt = now; }
         const gw = pickGateway(devices);
-        if (gw && typeof gw.id === 'string') {
+        if (!gw || typeof gw.id !== 'string') {
+          latest = null;
+          error = `couldn't find the gateway among ${devices.length} device${devices.length === 1 ? '' : 's'}`;
+        } else {
           const st = await ctx.unifi.json('network', `/sites/${site}/devices/${encodeURIComponent(gw.id)}/statistics/latest`);
-          const up = isObj(st) && isObj(st.uplink) ? st.uplink : {};
-          const down = num(up.rxRateBps) ?? 0;
-          const upRate = num(up.txRateBps) ?? 0;
+          const link = isObj(st) && isObj(st.uplink) ? st.uplink : {};
+          const down = num(link.rxRateBps);
+          const upRate = num(link.txRateBps);
           latest = { down, up: upRate, uptimeSec: isObj(st) ? num(st.uptimeSec) : null,
             cpu: isObj(st) ? num(st.cpuUtilizationPct) : null, mem: isObj(st) ? num(st.memoryUtilizationPct) : null };
-          history.push([now, down, upRate]);
+          if (down !== null && upRate !== null) history.push([now, down, upRate]);
           while (history.length && history[0]![0] <= now - KEEP_MS) history.shift();
+          error = null;
         }
-        error = null;
+        lastOkAt = now;
       } catch (e) {
         error = e instanceof UnifiError ? e.message : `network unavailable: ${e instanceof Error ? e.message : String(e)}`;
         if (e instanceof UnifiError && e.kind !== 'network') site = null;   // a new key or console: look again
@@ -69,9 +77,8 @@ export function createNetworkServer(): SlideServerPart & { sample(): Promise<voi
     close() { if (timer) clearInterval(timer); timer = null; },
     async handle(req: { method: string; path: string }) {
       if (!ctx || req.method !== 'GET' || req.path !== '/status') return { status: 404, body: { error: 'not found' } };
-      if (error && !latest) return { status: 200, body: { ok: false, error } };
-      if (!latest) { await part.sample(); }
-      if (error && !latest) return { status: 200, body: { ok: false, error } };
+      if (lastOkAt === null && error === null) await part.sample();
+      if (error && (lastOkAt === null || ctx.now() - lastOkAt > STALE_MS)) return { status: 200, body: { ok: false, error } };
       const gw = pickGateway(devices);
       return { status: 200, body: {
         ok: true, error, wan: latest ? { down: latest.down, up: latest.up } : null, history,

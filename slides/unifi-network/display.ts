@@ -12,6 +12,7 @@ const CSS = `
 .un-up { font-size: 60px; color: var(--muted); }
 .un-arrow { font-size: 0.6em; margin-right: 10px; color: var(--accent); }
 .un-up .un-arrow { color: var(--load); }
+.un-note { font-size: 30px; color: var(--muted); margin-top: 16px; }
 .un-chart { grid-column: 1; width: 100%; height: 100%; min-height: 0; }
 .un-line-down { fill: none; stroke: var(--accent); stroke-width: 3; filter: drop-shadow(0 0 6px var(--accent)); }
 .un-area-down { fill: var(--accent); opacity: 0.12; }
@@ -36,7 +37,7 @@ export function uptimeText(sec: number | null): string {
 }
 
 interface Status {
-  ok: boolean; error: string | null; wan: { down: number; up: number } | null; history: [number, number, number][];
+  ok: boolean; error: string | null; wan: { down: number | null; up: number | null } | null; history: [number, number, number][];
   clients: number | null; devices: { online: number; total: number }; gateway: { name: string; model: string; uptimeSec: number | null; cpu: number | null; mem: number | null } | null;
 }
 
@@ -55,7 +56,8 @@ const unifiNetwork: SlideModule = {
     const box = root.querySelector('.un') as HTMLElement;
     const err = root.querySelector('.un-error') as HTMLElement;
     const draw = (s: Status) => {
-      if (!s.ok || !s.wan) { box.hidden = true; err.hidden = false; err.textContent = s.error ?? 'Waiting for UniFi…'; return; }
+      if (!s.ok) { box.hidden = true; err.hidden = false; err.textContent = s.error ?? 'Waiting for UniFi…'; return; }
+      const rate = (v: number | null | undefined) => (typeof v === 'number' ? formatRate(v) : '—');
       err.hidden = true;
       box.hidden = false;
       const h = s.history;
@@ -68,8 +70,10 @@ const unifiNetwork: SlideModule = {
       const g = s.gateway;
       box.innerHTML = `
         <div><div class="un-k">Internet · last 10 min</div>
-          <div class="un-rates"><span class="un-down"><span class="un-arrow">↓</span>${formatRate(s.wan.down)}</span>
-          <span class="un-up"><span class="un-arrow">↑</span>${formatRate(s.wan.up)}</span></div></div>
+          ${s.wan
+            ? `<div class="un-rates"><span class="un-down"><span class="un-arrow">↓</span>${rate(s.wan.down)}</span>
+               <span class="un-up"><span class="un-arrow">↑</span>${rate(s.wan.up)}</span></div>`
+            : '<div class="un-note"></div>'}</div>
         <svg class="un-chart" viewBox="0 0 ${CW} ${CH}" preserveAspectRatio="none">
           <path class="un-area-down" d="${area}"/><path class="un-line-down" d="${down}" vector-effect="non-scaling-stroke"/>
           <path class="un-line-up" d="${up}" vector-effect="non-scaling-stroke"/></svg>
@@ -80,6 +84,8 @@ const unifiNetwork: SlideModule = {
             <div class="un-tile-v">${uptimeText(g?.uptimeSec ?? null)}</div><div class="un-tile-s">up${g?.cpu !== null && g?.cpu !== undefined ? ` · CPU ${g.cpu}%` : ''}</div></div>
         </div>`;
       (box.querySelector('.un-gw') as HTMLElement).textContent = g ? g.name : '';
+      const note = box.querySelector('.un-note') as HTMLElement | null;
+      if (note) note.textContent = s.error ?? 'Waiting for the gateway…';
     };
     const load = async () => {
       try {

@@ -498,3 +498,30 @@ test('integrations: keys are write-only, the UniFi host has a default, null clea
   const bad = await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: 'http://evil/../' }) });
   assert.equal(bad.status, 400);
 });
+
+// --- review: private data isn't readable by other websites; keys never follow a new console address ---
+test('cameras, photos, network and integrations are readable only by the widget and the control page', async () => {
+  const part: SlideServerPart = { type: 'unifi-camera', async handle() { return { status: 200, body: [] }; } };
+  const { base } = await setup(undefined, { slideServers: new Map([['unifi-camera', part]]) });
+  const acao = async (p: string, origin?: string) => (await fetch(base + p, { headers: origin ? { Origin: origin } : {} })).headers.get('access-control-allow-origin');
+  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'https://evil.example'), null);
+  assert.equal(await acao('/api/integrations', 'https://evil.example'), null);
+  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'null'), 'null', 'the widget (a file:// page)');
+  assert.equal(await acao('/api/state', 'https://evil.example'), '*', 'ordinary reads stay open');
+  const pre = await fetch(base + '/api/slides/unifi-camera/cameras', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET' } });
+  assert.equal(pre.headers.get('access-control-allow-origin'), null);
+});
+
+test('changing the UniFi console address clears both keys', async () => {
+  const { base, store } = await setup();
+  store.setSecret('unifiNetworkKey', 'netnetnetnetnet1');
+  store.setSecret('unifiProtectKey', 'protprotprotprot2');
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: 'evil.example' }) });
+  assert.equal(store.secret('unifiNetworkKey'), null);
+  assert.equal(store.secret('unifiProtectKey'), null);
+  store.setSecret('unifiProtectKey', 'protprotprotprot2');
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: 'evil.example', nasaKey: 'nasanasanasa1' }) });
+  assert.equal(store.secret('unifiProtectKey'), 'protprotprotprot2', 'the same address again keeps them');
+  await fetch(base + '/api/integrations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ unifiHost: '192.168.0.2', unifiProtectKey: 'newnewnewnewkey3' }) });
+  assert.equal(store.secret('unifiProtectKey'), 'newnewnewnewkey3', 'keys sent with the new address are kept');
+});

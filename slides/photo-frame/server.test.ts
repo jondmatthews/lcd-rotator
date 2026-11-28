@@ -12,7 +12,7 @@ function setup() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'photos-'));
   let t = 1_000_000;
   const part = createPhotoServer();
-  part.init!({ dataDir, now: () => t++, log() {},
+  part.init!({ dataDir, now: () => t++, log() {}, slideIds: () => ['photo-frame-1', 'photo-frame-2'],
     normalizePhoto: async (b: Buffer) => { if (b[0] !== 0xff) throw new ImageError("that file isn't a JPEG, PNG or WebP image"); return Buffer.concat([b, Buffer.from('ok')]); },
   } as unknown as SlidePartContext);
   const call = (method: string, p: string, body?: unknown) => part.handle({ method, path: p.split('?')[0]!, query: new URLSearchParams(p.split('?')[1] ?? ''), body });
@@ -67,3 +67,24 @@ test('next: in order wraps around; shuffle shows every photo before repeating', 
   assert.deepEqual([...sh].sort(), [...all].sort());
   assert.deepEqual((await s.call('GET', '/next/photo-frame-9?order=order')).body, { id: null });
 });
+
+test('an album whose slide is gone is removed after a day (Undo in the meantime keeps it)', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'photos-'));
+  let now = 1_000_000;
+  let slides = ['photo-frame-1', 'photo-frame-2'];
+  const part = createPhotoServer() as ReturnType<typeof createPhotoServer> & { tidy(): void };
+  part.init!({ dataDir, now: () => now, log() {}, slideIds: () => slides, normalizePhoto: async (b: Buffer) => b } as unknown as SlidePartContext);
+  for (const sl of ['photo-frame-1', 'photo-frame-2']) await part.handle({ method: 'POST', path: `/album/${sl}`, query: new URLSearchParams(), body: JEPG() });
+  const exists = (sl: string) => fs.existsSync(path.join(dataDir, 'photos', sl));
+  slides = ['photo-frame-1'];
+  part.tidy();
+  now += 23 * 3_600_000;
+  part.tidy();
+  assert.equal(exists('photo-frame-2'), true, 'still there within the day');
+  now += 2 * 3_600_000;
+  part.tidy();
+  assert.equal(exists('photo-frame-2'), false);
+  assert.equal(exists('photo-frame-1'), true);
+  part.close!();
+});
+function JEPG() { return Buffer.from([0xff, 0xd8, 0xff, 9]); }

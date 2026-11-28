@@ -73,7 +73,12 @@ const photoFrame: SlideModule = {
       const img = back.querySelector('.pf-img') as HTMLImageElement;
       const bg = back.querySelector('.pf-bg') as HTMLImageElement;
       const src = ctx.apiUrl(`/photo/${encodeURIComponent(ctx.slideId)}/${encodeURIComponent(id)}`);
+      let swapped = false;
+      // A photo already in memory is `complete` at once and still fires `load` later: swap it in only once.
       const swap = () => {
+        if (swapped) return;
+        swapped = true;
+        img.onload = null;
         back.dataset.fit = fitFor(img.naturalWidth, img.naturalHeight);
         motion(img);
         back.setAttribute('data-on', '');

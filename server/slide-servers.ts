@@ -20,6 +20,8 @@ export interface SlidePartContext {
   sensorValues(): Record<string, string>;
   /** Which sensor feeds each role (Sensors page). */
   sensorMap(): SensorMap;
+  /** The ids of the slides in the rotation now (things a part keeps per slide can be tidied). */
+  slideIds(): string[];
   /** An uploaded photo as an upright JPEG, aspect kept, ≤ 2400×1600 (rejects anything not JPEG/PNG/WebP). */
   normalizePhoto(b: Buffer): Promise<Buffer>;
   /** Jon's UniFi console (Settings → Integrations). */

@@ -47,3 +47,16 @@ test('an empty album says where to add photos', async () => {
   m.destroy();
   await win.happyDOM.close();
 });
+
+test('a photo already in memory (load fires after complete) is swapped in once, so one layer stays on', async () => {
+  const { root, m, win } = await mount(['a1', 'a1', 'a1']);
+  try {
+    const imgs = [...root.querySelectorAll('img.pf-img')] as HTMLImageElement[];
+    for (const img of imgs) { Object.defineProperty(img, 'complete', { value: true, configurable: true }); Object.defineProperty(img, 'naturalWidth', { value: 1600, configurable: true }); }
+    m.skip!();
+    await tick(40);
+    for (const img of imgs) img.onload?.(new win.Event('load') as unknown as Event);   // the late load event
+    await tick(10);
+    assert.equal(root.querySelectorAll('.pf-layer[data-on]').length, 1);
+  } finally { m.destroy(); await win.happyDOM.close(); }
+});

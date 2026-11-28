@@ -62,6 +62,8 @@ export function IntegrationsCard(p: { api: Api }) {
         <div class="setting-sub">For the Camera and Network slides. Make the keys on the console: Settings → Control Plane → Integrations.</div>
         <div class="integ-row"><span class="field-label">Console address</span>
           <input type="text" data-field="unifiHost" aria-label="UniFi console address" value=${form.unifiHost ?? ''} onInput=${set('unifiHost')} /></div>
+        ${(form.unifiHost ?? '').trim() !== state.unifiHost && (state.unifiNetworkKey || state.unifiProtectKey)
+          && html`<div class="field-hint">A new address clears the saved keys: add them again for the new console.</div>`}
         ${keyRow('unifiNetworkKey', 'UniFi Network API key')}
         ${keyRow('unifiProtectKey', 'UniFi Protect API key')}
         <div class="integ-actions">

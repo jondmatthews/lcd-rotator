@@ -10,11 +10,36 @@ import { ImageError } from '../../server/backgrounds.ts';
 const SLIDE_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const PHOTO_RE = /^[0-9a-z]{4,12}-[0-9a-f]{10}$/;
 const MAX_PHOTOS = 1000;
+/** An album whose slide was removed is kept this long (Undo, or the slide re-added), then deleted. */
+const ORPHAN_GRACE_MS = 24 * 3_600_000;
+const TIDY_EVERY_MS = 3_600_000;
 
-export function createPhotoServer(): SlideServerPart {
+export function createPhotoServer(): SlideServerPart & { tidy(): void } {
   let ctx: SlidePartContext | null = null;
   let root = '';
   const cursors = new Map<string, { order: string; queue: string[]; last: string | null }>();
+  const orphanSince = new Map<string, number>();
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  /** Delete albums whose slide has been gone for a day. */
+  const tidy = () => {
+    if (!ctx) return;
+    let dirs: string[];
+    try { dirs = fs.readdirSync(root).filter((d) => SLIDE_RE.test(d)); } catch { return; }
+    const live = new Set(ctx.slideIds());
+    const now = ctx.now();
+    for (const d of dirs) {
+      if (live.has(d)) { orphanSince.delete(d); continue; }
+      const since = orphanSince.get(d) ?? now;
+      orphanSince.set(d, since);
+      if (now - since >= ORPHAN_GRACE_MS) {
+        fs.rmSync(albumDir(d), { recursive: true, force: true });
+        orphanSince.delete(d);
+        cursors.delete(d);
+        ctx.log(`removed the album of deleted slide ${d}`);
+      }
+    }
+  };
 
   const albumDir = (slide: string) => path.join(root, slide);
   const list = (slide: string): string[] => {
@@ -25,7 +50,15 @@ export function createPhotoServer(): SlideServerPart {
 
   return {
     type: 'photo-frame',
-    init(c) { ctx = c; root = path.join(c.dataDir, 'photos'); },
+    tidy,
+    init(c) {
+      ctx = c;
+      root = path.join(c.dataDir, 'photos');
+      tidy();
+      timer = setInterval(tidy, TIDY_EVERY_MS);
+      timer.unref?.();
+    },
+    close() { if (timer) clearInterval(timer); timer = null; },
     async handle(req) {
       if (!ctx) return { status: 503, body: { error: 'not started' } };
       const parts = req.path.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return ''; } });
