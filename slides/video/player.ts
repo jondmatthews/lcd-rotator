@@ -71,6 +71,10 @@ export class VisitPlayer {
   private ownEnd = 0;
   /** A continuing video's bookmark it started from (null: from its start). */
   private from: number | null = null;
+  /** Paused past the cap: playing on to its own end (Resume cuts it where it is). */
+  private overrun = false;
+  /** A continuing video got to its own end on this play (paused, it may be looping): nothing left to resume. */
+  private reachedEnd = false;
   private played = 0;
   private fails = 0;
   private failed = new Set<string>();
@@ -116,7 +120,7 @@ export class VisitPlayer {
     this.unsubscribe?.();
     this.unsubscribe = null;
     const v = this.o.video;
-    if (wasLive && item?.resume) this.o.media.hold(this.pl, item, Math.max(tenth(v.currentTime), this.from ?? 0));   // hidden part-way
+    if (wasLive && item?.resume && !this.reachedEnd) this.o.media.hold(this.pl, item, Math.max(tenth(v.currentTime), this.from ?? 0));   // hidden part-way
     v.pause();
     v.removeAttribute('src');
     v.load();
@@ -133,6 +137,8 @@ export class VisitPlayer {
     const rand = this.o.rand ?? Math.random;
     this.item = item;
     this.from = this.bookmarkFor(item, rand);
+    this.overrun = false;
+    this.reachedEnd = false;
     this.range = playRange(item, rand, this.o.maxItemSec(), this.from);
     this.ownEnd = playRange(item, rand).end;
     const v = this.o.video;
@@ -171,27 +177,32 @@ export class VisitPlayer {
     const t = this.o.video.currentTime;
     if (t > this.lastTime + 0.01) { this.lastTime = t; this.lastProgressAt = now; }
     else if (now - this.lastProgressAt >= STALL_MS) { this.fail('stalled'); return; }
-    if (t >= this.range.end - END_SLACK) { this.itemEnded(); return; }
+    const end = this.overrun && this.o.isPaused() ? this.ownEnd : this.range.end;
+    if (t >= end - END_SLACK) { this.itemEnded(); return; }
     this.schedule();
   }
 
   /** `atVideoEnd`: the element's ended event, so the cap can't have cut it off. */
   private itemEnded(atVideoEnd = false): void {
     const item = this.item!;
-    const cut = item.resume && !atVideoEnd && this.range.end < this.ownEnd - END_SLACK;
+    const t = this.o.video.currentTime;
+    const cut = item.resume && !this.reachedEnd && !atVideoEnd && this.range.end < this.ownEnd - END_SLACK && t < this.ownEnd - END_SLACK;
     if (cut && this.o.isPaused()) {
       // Paused rotation: a continuing video keeps going to its own end, then loops like any other.
-      this.range = { start: this.range.start, end: this.ownEnd };
+      this.overrun = true;
       this.schedule();
       return;
     }
     if (cut) {
-      // Cut off by the Duration: the playlist stays on it, and this visit ends here.
-      this.o.media.hold(this.pl, item, tenth(this.range.end));
+      // Cut off by the Duration (or by Resume during an overrun): the playlist stays on it, and this visit ends here.
+      this.o.media.hold(this.pl, item, tenth(Math.max(t, this.range.end)));
       this.finish();
       return;
     }
-    if (item.resume && this.o.media.bookmark(this.pl)?.videoId === item.id) this.o.media.clearBookmark(this.pl);
+    if (item.resume) {
+      this.reachedEnd = true;
+      if (this.o.media.bookmark(this.pl)?.videoId === item.id) this.o.media.clearBookmark(this.pl);
+    }
     if (this.o.isPaused()) {
       // Paused rotation: stay on this video, looping its range.
       const v = this.o.video;

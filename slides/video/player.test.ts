@@ -341,3 +341,28 @@ test('paused: a continuing video plays past the cap to its end, then loops', () 
   assert.ok(s.video.currentTime < 5, `looped after its end (${s.video.currentTime})`);
   assert.equal(s.done(), 0);
 });
+
+test('unpaused part-way through the paused overrun: the visit ends there and keeps its place', () => {
+  const s = setup([long('L', { durationSec: 1000 }), 'B'], { maxItemSec: 8 });
+  s.player.start();
+  s.play(5000);
+  s.setPaused(true);
+  s.play(7000);               // past the 8 s cap while paused: keeps going
+  assert.equal(s.done(), 0);
+  s.setPaused(false);
+  s.play(1000);
+  assert.equal(s.done(), 1, 'the visit ends soon after Resume, not at the video\'s end');
+  assert.equal(s.media.peek('main')?.id, 'L');
+  const at = s.media.bookmark('main')!.atSec;
+  assert.ok(at >= 12 && at <= 13, `bookmark where it was (${at})`);
+});
+
+test('a continuing video that finished while paused is not put back when the slide is hidden', () => {
+  const s = setup([long('L', { durationSec: 20 }), 'B'], { maxItemSec: 30, paused: true });
+  s.player.start();
+  s.play(25_000);             // reached its end at 20 s and looped
+  assert.equal(s.media.bookmark('main'), null);
+  s.player.stop();
+  assert.equal(s.media.bookmark('main'), null);
+  assert.equal(s.media.peek('main')?.id, 'B');
+});

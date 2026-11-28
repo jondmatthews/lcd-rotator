@@ -98,7 +98,8 @@ export function createMedia(o: { serverUrl: string; storage: Storage | null; onP
       const items = lists.get(id) ?? [];
       const i = items.findIndex((x) => x.id === videoId);
       if (i < 0) return false;
-      cursors[id] = { nextId: videoId, nextIndex: i };
+      const bookmark = cursors[id]?.bookmark;   // Play now restarts its own video; another video keeps its place
+      cursors[id] = { nextId: videoId, nextIndex: i, ...(bookmark && bookmark.videoId !== videoId ? { bookmark } : {}) };
       taken.delete(id);
       save();
       for (const cb of jumpCbs) cb(id);

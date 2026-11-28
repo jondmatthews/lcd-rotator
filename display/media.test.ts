@@ -200,11 +200,13 @@ test('hold is ignored for a video next() did not just hand out', () => {
   assert.equal(m.bookmark('main'), null);
 });
 
-test('jumpTo drops the bookmark', () => {
+test('Play now on that video drops its bookmark; Play now on another video keeps it', () => {
   const m = mk();
   m.setPlaylists(main('A', 'B', 'C'));
   m.hold('main', m.next('main')!, 42);
   m.jumpTo('main', 'B');
+  assert.deepEqual(m.bookmark('main'), { videoId: 'A', file: 'A.webm', atSec: 42 });
+  m.jumpTo('main', 'A');
   assert.equal(m.bookmark('main'), null);
 });
 
