@@ -40,13 +40,19 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // Private reads (camera snapshots, photos, the home network, integration settings) are not open to any origin:
 // only the widget (Origin "null"), the control page (same origin) and non-browser tools may read them.
 const PRIVATE = /^\/api\/(integrations|slides\/(unifi-camera|unifi-network|photo-frame))(\/|$)/;
+const refused = new Set<string>();
 function cors(req: http.IncomingMessage, res: http.ServerResponse): void {
   const origin = req.headers.origin;
   if (PRIVATE.test(new URL(req.url ?? '/', 'http://x').pathname)) {
     const host = req.headers.host ?? '';
     const own = origin === undefined || origin === 'null' || origin === `http://${host}` || origin === `https://${host}`;
-    if (!own) return;   // no CORS headers: another website can't read the answer
-    res.setHeader('Access-Control-Allow-Origin', origin ?? '*');
+    if (!own) {   // no CORS headers: another website can't read the answer
+      if (!refused.has(origin)) { refused.add(origin); console.warn(`private route refused for origin ${JSON.stringify(origin)} (host ${host})`); }
+      return;
+    }
+    // the widget sends Origin "null" (a file:// page) and iCUE's browser rejects "null" echoed back; "*" admits the
+    // same readers ("null" already covers every opaque origin), so answer it with "*"
+    res.setHeader('Access-Control-Allow-Origin', origin === undefined || origin === 'null' ? '*' : origin);
     res.setHeader('Vary', 'Origin');
   } else res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');

@@ -506,7 +506,9 @@ test('cameras, photos, network and integrations are readable only by the widget 
   const acao = async (p: string, origin?: string) => (await fetch(base + p, { headers: origin ? { Origin: origin } : {} })).headers.get('access-control-allow-origin');
   assert.equal(await acao('/api/slides/unifi-camera/cameras', 'https://evil.example'), null);
   assert.equal(await acao('/api/integrations', 'https://evil.example'), null);
-  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'null'), 'null', 'the widget (a file:// page)');
+  // the widget (a file:// page, Origin "null"): iCUE's browser rejects "null" echoed back, so it gets "*" (the
+  // same set of readers — "null" already admits every opaque origin)
+  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'null'), '*', 'the widget (a file:// page)');
   assert.equal(await acao('/api/state', 'https://evil.example'), '*', 'ordinary reads stay open');
   const pre = await fetch(base + '/api/slides/unifi-camera/cameras', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET' } });
   assert.equal(pre.headers.get('access-control-allow-origin'), null);
