@@ -166,6 +166,8 @@ everything to VP9 WebM; the slide plays from `/media/`). Calls made for this pla
   to" on the Slides page) is the longest one video plays, counted from its start point. A video whose
   own end comes sooner stops there. The visit still ends after `itemsPerVisit` videos. Before this,
   the Duration of a video slide did nothing.
+- **Continue across visits (Plan 3d, 2026-11-27)**: a video with this switch on plays up to the Duration
+  per visit and picks up where it stopped on the next visit. See `2026-11-27-video-continue-design.md`.
 - **Shared cursor**: one "next item" position per playlist, shared by every video slide instance in
   the display, kept in memory and in `localStorage` so it survives reloads. Items added or removed
   keep the cursor on the same video where possible.
