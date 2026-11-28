@@ -30,7 +30,10 @@ export interface VideosState {
   /** the playlist's TMDB trailer feed, if it has one */
   trailers: TrailerFeed | null;
   tmdbConfigured: boolean;
+  /** every Video slide and the playlist it plays */
+  videoSlides: VideoSlideInfo[];
 }
+export interface VideoSlideInfo { id: string; enabled: boolean; playlist: string; itemsPerVisit: number; durationSec: number }
 export interface TmdbKeyState { configured: boolean; hint: string | null }
 
 export class ApiError extends Error {
@@ -98,6 +101,8 @@ export function createApi(fetchImpl: typeof fetch = (...a) => fetch(...a), base 
     retryVideo: (id: string) => call<{ video: VideoInfo }>('POST', `/api/videos/${id}/retry`),
     setVideoOrder: (videoIds: string[], expectedVersion: number, playlist = 'main') =>
       call<VideosState>('PUT', `/api/playlists/${encodeURIComponent(playlist)}/order`, { videoIds, expectedVersion }),
+    /** Point a Video slide at this playlist (and turn it on), or add one (slideId null). */
+    playOn: (playlist: string, slideId: string | null) => call<VideosState>('POST', `/api/playlists/${encodeURIComponent(playlist)}/play-on`, { slideId }),
     getTmdb: () => call<TmdbKeyState>('GET', '/api/tmdb'),
     putTmdb: (key: string) => call<TmdbKeyState>('PUT', '/api/tmdb', { key }),
     deleteTmdb: () => call<TmdbKeyState>('DELETE', '/api/tmdb'),

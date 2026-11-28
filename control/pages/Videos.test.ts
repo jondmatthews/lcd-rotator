@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { html } from 'htm/preact';
 import { render } from 'preact';
-import { modeSummary, pollInterval, statusText, Videos } from './Videos.ts';
+import { modeSummary, pendingTitle, pollInterval, slideLabel, splitPending, statusText, Videos } from './Videos.ts';
 import { ApiError, type Api, type VideosState } from '../api.ts';
 import { PLAY_DEFAULTS, type VideoInfo } from '../../shared/videos.ts';
 
@@ -49,7 +49,7 @@ test('pollInterval: every second while anything is working, else every 10 s', ()
   assert.equal(pollInterval([]), 10_000);
 });
 
-async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Partial<Api>; playlists?: VideosState['playlists'] } = {}) {
+async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Partial<Api>; playlists?: VideosState['playlists']; videoSlides?: VideosState['videoSlides'] } = {}) {
   const win = new Window();
   windows.push(win);
   Object.assign(globalThis, { document: win.document, window: win, Event: win.Event, HTMLElement: win.HTMLElement });
@@ -58,7 +58,8 @@ async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Part
   const calls: unknown[][] = [];
   let state: VideosState = { videos: opts.videos ?? [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 7, active: null,
     playlist: 'main', playlists: opts.playlists ?? [{ id: 'main', name: 'Main', count: 2 }],
-    disk: { videosBytes: 120 * 1024 ** 2, sourcesBytes: 340 * 1024 ** 2 }, ytdlp: { version: '2026.10.26', managed: false }, trailers: null, tmdbConfigured: false };
+    disk: { videosBytes: 120 * 1024 ** 2, sourcesBytes: 340 * 1024 ** 2 }, ytdlp: { version: '2026.10.26', managed: false }, trailers: null, tmdbConfigured: false,
+    videoSlides: opts.videoSlides ?? [{ id: 'video-1', enabled: true, playlist: 'main', itemsPerVisit: 1, durationSec: 60 }] };
   const fake = {
     listVideos: async (pl = 'main') => { calls.push(['list', pl]); return { ...state, playlist: pl }; },
     createPlaylist: async (name: string) => { calls.push(['create', name]); return { playlist: { id: 'pnew00000', name } }; },
@@ -82,6 +83,7 @@ async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Part
     cancelVideo: async (id: string) => { calls.push(['cancel', id]); return {}; },
     retryVideo: async (id: string) => { calls.push(['retry', id]); return {}; },
     updateYtdlp: async () => { calls.push(['update']); return { version: '2026.11.20' }; },
+    playOn: async (pl: string, slideId: string | null) => { calls.push(['playOn', pl, slideId]); return state; },
     ...opts.api,
   } as unknown as Api;
   roots.push(root);
@@ -90,22 +92,32 @@ async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Part
   const row = (id: string) => root.querySelector(`[data-video="${id}"]`) as unknown as HTMLElement;
   const btn = (scope: { querySelectorAll(sel: string): ArrayLike<any> & Iterable<any> }, label: RegExp) =>
     [...scope.querySelectorAll('button')].find((b) => label.test(b.getAttribute('aria-label') ?? b.textContent ?? '')) as unknown as HTMLButtonElement;
-  return { root, calls, row, btn, setState: (s: VideosState) => { state = s; }, win };
+  /** Open a "⋯" menu by its label and click the item whose text matches. */
+  const menuItem = async (scope: { querySelectorAll(sel: string): ArrayLike<any> & Iterable<any> }, menu: RegExp, item: RegExp) => {
+    btn(scope, menu).click();
+    await tick();
+    const el = [...root.querySelectorAll('[role="menuitem"]')].find((b) => item.test(b.textContent ?? '')) as unknown as HTMLButtonElement | undefined;
+    if (!el) { btn(scope, menu).click(); await tick(); throw new Error(`no menu item ${item}`); }
+    el.click();
+  };
+  const pick = async (id: string) => { (root.querySelector(`[data-playlist="${id}"]`) as unknown as HTMLButtonElement).click(); await tick(); };
+  return { root, calls, row, btn, menuItem, pick, setState: (s: VideosState) => { state = s; }, win };
 }
 
-test('rows render in playlist order with status, duration and footer', async () => {
-  const { root, row } = await mount({ videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb', { status: 'converting', file: null, progress: 0.5 })] });
+test('rows render in playlist order with duration and footer; videos not yet playable are in the Downloading strip', async () => {
+  const { root, row } = await mount({ videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb', { status: 'converting', file: null, progress: 0.5 }), v('cccccccccc')] });
   const ids = [...root.querySelectorAll('[data-video]')].map((e) => e.getAttribute('data-video'));
-  assert.deepEqual(ids, ['aaaaaaaaaa', 'bbbbbbbbbb']);
+  assert.deepEqual(ids, ['aaaaaaaaaa', 'cccccccccc']);
   assert.match(row('aaaaaaaaaa').textContent!, /Video aaaaaaaaaa.*1:23/s);
-  assert.match(row('bbbbbbbbbb').textContent!, /Converting 50%/);
+  assert.doesNotMatch(row('aaaaaaaaaa').textContent!, /Ready/, 'plain Ready is not spelled out');
+  assert.match(root.querySelector('[data-testid="pending"]')!.textContent!, /Converting Video bbbbbbbbbb 50%/);
   assert.match(root.textContent!, /Videos 120 MB · originals 340 MB/);
   assert.match(root.textContent!, /yt-dlp 2026\.10\.26/);
 });
 
 test('delete asks first (in-page dialog) and only deletes on Confirm', async () => {
-  const { root, row, btn, calls } = await mount();
-  btn(row('aaaaaaaaaa'), /^Delete/).click();
+  const { root, row, calls, menuItem } = await mount();
+  await menuItem(row('aaaaaaaaaa'), /^More for/, /^Delete$/);
   await tick();
   assert.ok(root.querySelector('[role="dialog"]'));
   assert.equal(calls.some((c) => c[0] === 'delete'), false);
@@ -115,16 +127,16 @@ test('delete asks first (in-page dialog) and only deletes on Confirm', async () 
 });
 
 test('move down sends the swapped order with the playlist version', async () => {
-  const { row, btn, calls } = await mount();
-  btn(row('aaaaaaaaaa'), /Move down/).click();
+  const { row, calls, menuItem } = await mount();
+  await menuItem(row('aaaaaaaaaa'), /^More for/, /^Move down$/);
   for (let i = 0; i < 50 && !calls.some((c) => c[0] === 'order'); i++) await tick(10);
   assert.deepEqual(calls.find((c) => c[0] === 'order'), ['order', ['bbbbbbbbbb', 'aaaaaaaaaa'], 7, 'main']);
 });
 
 test('a reorder conflict reloads the list and says so', async () => {
-  const { root, row, btn, calls } = await mount({ api: { setVideoOrder: async () => { throw new ApiError(409, 'the playlist changed elsewhere'); } } as Partial<Api> });
+  const { root, row, calls, menuItem } = await mount({ api: { setVideoOrder: async () => { throw new ApiError(409, 'the playlist changed elsewhere'); } } as Partial<Api> });
   const before = calls.filter((c) => c[0] === 'list').length;
-  btn(row('aaaaaaaaaa'), /Move down/).click();
+  await menuItem(row('aaaaaaaaaa'), /^More for/, /^Move down$/);
   for (let i = 0; i < 50 && !(/changed/.test(root.textContent!) && calls.filter((c) => c[0] === 'list').length > before); i++) await tick(10);
   assert.match(root.textContent!, /changed/);
   assert.ok(calls.filter((c) => c[0] === 'list').length > before);
@@ -203,12 +215,11 @@ const TWO = [{ id: 'main', name: 'Main', count: 2 }, { id: 'p1aaaaaaa', name: 'G
 const until = async (f: () => boolean) => { for (let i = 0; i < 60 && !f(); i++) await tick(10); };
 const fire = (el: { dispatchEvent(e: any): unknown }, type: string) => el.dispatchEvent(new (globalThis as any).Event(type, { bubbles: true }));
 
-test('the picker lists playlists with counts; choosing one shows its videos', async () => {
-  const { root, calls } = await mount({ playlists: TWO });
-  const pick = root.querySelector('select[data-playlist-picker]') as unknown as HTMLSelectElement;
-  assert.deepEqual([...pick.querySelectorAll('option')].map((o) => o.textContent), ['Main (2)', 'Game day (3)']);
-  pick.value = 'p1aaaaaaa';
-  fire(pick, 'change');
+test('playlists are listed with counts and whether they are on the LCD; clicking one shows its videos', async () => {
+  const { root, calls, pick } = await mount({ playlists: TWO });
+  const items = [...root.querySelectorAll('[data-playlist]')].map((e) => [...e.querySelectorAll('span')].map((x) => x.textContent).join(' | '));
+  assert.deepEqual(items, ['Main | 2 | On the LCD', 'Game day | 3 | Not on the LCD']);
+  await pick('p1aaaaaaa');
   await until(() => calls.some((c) => c[0] === 'list' && c[1] === 'p1aaaaaaa'));
   assert.ok(calls.some((c) => c[0] === 'list' && c[1] === 'p1aaaaaaa'));
 });
@@ -226,9 +237,9 @@ test('new playlist: an in-page name field, then it is created', async () => {
   assert.deepEqual(calls.find((c) => c[0] === 'create'), ['create', 'Game day']);
 });
 
-test('rename the viewed playlist', async () => {
-  const { root, btn, calls } = await mount();
-  btn(root, /^Rename/).click();
+test('rename the viewed playlist from its menu', async () => {
+  const { root, btn, calls, menuItem } = await mount();
+  await menuItem(root, /^Playlist options/, /^Rename$/);
   await tick();
   const name = root.querySelector('input[data-playlist-name]') as unknown as HTMLInputElement;
   assert.equal(name.value, 'Main');
@@ -242,12 +253,10 @@ test('rename the viewed playlist', async () => {
 
 test('Main has no Delete; another playlist asks first and names its videos', async () => {
   const m1 = await mount({ playlists: TWO });
-  assert.equal(m1.btn(m1.root, /^Delete playlist/), undefined);
-  const pick = m1.root.querySelector('select[data-playlist-picker]') as unknown as HTMLSelectElement;
-  pick.value = 'p1aaaaaaa';
-  fire(pick, 'change');
-  await until(() => !!m1.btn(m1.root, /^Delete playlist/));
-  m1.btn(m1.root, /^Delete playlist/).click();
+  await assert.rejects(m1.menuItem(m1.root, /^Playlist options/, /^Delete playlist/), /no menu item/);
+  await m1.pick('p1aaaaaaa');
+  await until(() => m1.calls.some((c) => c[0] === 'list' && c[1] === 'p1aaaaaaa'));
+  await m1.menuItem(m1.root, /^Playlist options/, /^Delete playlist/);
   await tick();
   assert.match(m1.root.querySelector('[role="dialog"]')!.textContent!, /Delete Game day and its 3 videos\?/);
   assert.equal(m1.calls.some((c) => c[0] === 'deletePl'), false);
@@ -256,26 +265,21 @@ test('Main has no Delete; another playlist asks first and names its videos', asy
   assert.deepEqual(m1.calls.find((c) => c[0] === 'deletePl'), ['deletePl', 'p1aaaaaaa']);
 });
 
-test('Move to sends the video to another playlist', async () => {
-  const { row, calls } = await mount({ playlists: TWO });
-  const sel = row('aaaaaaaaaa').querySelector('select[data-move]') as unknown as HTMLSelectElement;
-  assert.deepEqual([...sel.querySelectorAll('option')].map((o) => o.getAttribute('value')), ['', 'p1aaaaaaa']);
-  sel.value = 'p1aaaaaaa';
-  fire(sel, 'change');
+test('Move to (in the row menu) sends the video to another playlist', async () => {
+  const { row, calls, menuItem } = await mount({ playlists: TWO });
+  await menuItem(row('aaaaaaaaaa'), /^More for/, /^Move to Game day$/);
   await until(() => calls.some((c) => c[0] === 'move'));
   assert.deepEqual(calls.find((c) => c[0] === 'move'), ['move', 'aaaaaaaaaa', 'p1aaaaaaa']);
 });
 
-test('with one playlist there is no Move to', async () => {
-  const { row } = await mount();
-  assert.equal(row('aaaaaaaaaa').querySelector('select[data-move]'), null);
+test('with one playlist the row menu has no Move to', async () => {
+  const { row, menuItem } = await mount();
+  await assert.rejects(menuItem(row('aaaaaaaaaa'), /^More for/, /^Move to/), /no menu item/);
 });
 
 test('a YouTube link goes into the viewed playlist', async () => {
-  const { root, calls } = await mount({ playlists: TWO });
-  const pick = root.querySelector('select[data-playlist-picker]') as unknown as HTMLSelectElement;
-  pick.value = 'p1aaaaaaa';
-  fire(pick, 'change');
+  const { root, calls, pick } = await mount({ playlists: TWO });
+  await pick('p1aaaaaaa');
   await until(() => calls.some((c) => c[0] === 'list' && c[1] === 'p1aaaaaaa'));
   const link = root.querySelector('input[aria-label="YouTube link"]') as unknown as HTMLInputElement;
   link.value = 'https://youtu.be/abc';
@@ -428,4 +432,62 @@ test('a playlist with a trailer feed shows it under the playlist bar; Refresh no
 test('a playlist without a feed offers "Fill with movie trailers…"', async () => {
   const { root, btn } = await mount();
   assert.ok(btn(root, /Fill with movie trailers/));
+});
+
+// --- Plan 4: on the LCD, downloads, compact rows ---------------------------------------------------
+test('splitPending: only videos with nothing playable yet are pending; pendingTitle sums them up', () => {
+  const vids = [v('a', { status: 'queued', file: null }), v('b', { status: 'converting', file: null, progress: 0.25, title: 'Avengers' }), v('c'),
+    v('d', { status: 'converting', progress: 0.5 }), v('e', { status: 'failed', file: null })];
+  const { pending, shown } = splitPending(vids);
+  assert.deepEqual(pending.map((x) => x.id), ['a', 'b']);
+  assert.deepEqual(shown.map((x) => x.id), ['c', 'd', 'e'], 'a re-convert keeps playing; a failure needs Retry');
+  assert.equal(pendingTitle(pending), 'Converting Avengers 25% · 1 waiting');
+  assert.equal(pendingTitle([v('a', { status: 'queued', file: null })]), '1 waiting');
+});
+
+test('slideLabel: "Video slide" alone, numbered when there are several', () => {
+  assert.equal(slideLabel('video-1', [{ id: 'video-1' }]), 'Video slide');
+  assert.equal(slideLabel('video-2', [{ id: 'video-1' }, { id: 'video-2' }]), 'Video slide 2');
+});
+
+test('a playlist a Video slide plays says so, with its settings', async () => {
+  const { root } = await mount({ videoSlides: [{ id: 'video-1', enabled: true, playlist: 'main', itemsPerVisit: 2, durationSec: 60 }] });
+  assert.match(root.querySelector('[data-testid="on-lcd"]')!.textContent!, /On the LCD · Video slide · 2 per visit · up to 1 min each/);
+});
+
+test('a playlist no slide plays: "Play on Video slide" points the one Video slide at it', async () => {
+  const { root, btn, calls, pick } = await mount({ playlists: TWO, videoSlides: [{ id: 'video-1', enabled: true, playlist: 'main', itemsPerVisit: 1, durationSec: 60 }] });
+  await pick('p1aaaaaaa');
+  await until(() => /Not on the LCD: no Video slide/.test(root.querySelector('[data-testid="on-lcd"]')?.textContent ?? ''));
+  btn(root, /^Play on Video slide/).click();
+  await until(() => calls.some((c) => c[0] === 'playOn'));
+  assert.deepEqual(calls.find((c) => c[0] === 'playOn'), ['playOn', 'p1aaaaaaa', 'video-1']);
+});
+
+test('with no Video slide at all, "Add a Video slide" adds one for this playlist', async () => {
+  const { root, btn, calls } = await mount({ videoSlides: [] });
+  assert.match(root.querySelector('[data-testid="on-lcd"]')!.textContent!, /Not on the LCD/);
+  btn(root, /^Add a Video slide/).click();
+  await until(() => calls.some((c) => c[0] === 'playOn'));
+  assert.deepEqual(calls.find((c) => c[0] === 'playOn'), ['playOn', 'main', null]);
+});
+
+test('its Video slide is off: one click turns it on', async () => {
+  const { root, btn, calls } = await mount({ videoSlides: [{ id: 'video-1', enabled: false, playlist: 'main', itemsPerVisit: 1, durationSec: 60 }] });
+  assert.match(root.querySelector('[data-testid="on-lcd"]')!.textContent!, /Video slide is off/);
+  btn(root, /^Turn Video slide on/).click();
+  await until(() => calls.some((c) => c[0] === 'playOn'));
+  assert.deepEqual(calls.find((c) => c[0] === 'playOn'), ['playOn', 'main', 'video-1']);
+});
+
+test('the Downloading strip lists what is waiting, each with Cancel', async () => {
+  const { root, btn, calls } = await mount({ videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb', { status: 'queued', file: null }), v('cccccccccc', { status: 'downloading', file: null, progress: 0.1 })] });
+  const strip = root.querySelector('[data-testid="pending"]')!;
+  assert.match(strip.textContent!, /Downloading Video cccccccccc 10% · 1 waiting/);
+  btn(strip as any, /^Show all/).click();
+  await tick();
+  const item = root.querySelector('[data-pending="bbbbbbbbbb"]')!;
+  btn(item as any, /^Cancel/).click();
+  await until(() => calls.some((c) => c[0] === 'cancel'));
+  assert.deepEqual(calls.find((c) => c[0] === 'cancel'), ['cancel', 'bbbbbbbbbb']);
 });
