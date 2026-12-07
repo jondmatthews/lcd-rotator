@@ -4,7 +4,7 @@
 
 **Goal:** A real control page (Now / Slides / Sensors / Settings) usable from a phone, a system-stats slide driven by sensor *roles* with smart defaults that hide what Jon doesn't use, and a weather row on the clock slide served by a slide server part.
 
-**Architecture:** Builds on Plan 1 (`main` at `bd23388`). Sensor-role logic lives in `shared/` so the server can pick defaults and the control page can rank choices. Slides gain optional server parts (`slides/<type>/server.ts`) routed at `/api/slides/<type>/…`. The control page is a Preact app bundled by esbuild and served at `/control/`; it replaces `/dev`. The display resolves roles through `ctx.sensor(role)`.
+**Architecture:** Builds on Plan 1 (`main` at `71d09c9`). Sensor-role logic lives in `shared/` so the server can pick defaults and the control page can rank choices. Slides gain optional server parts (`slides/<type>/server.ts`) routed at `/api/slides/<type>/…`. The control page is a Preact app bundled by esbuild and served at `/control/`; it replaces `/dev`. The display resolves roles through `ctx.sensor(role)`.
 
 **Tech Stack:** As Plan 1, plus `preact@^11.2.0` (JSX via esbuild `jsx: 'automatic'`, `jsxImportSource: 'preact'`).
 
