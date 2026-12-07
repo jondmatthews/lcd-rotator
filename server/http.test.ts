@@ -564,8 +564,8 @@ test('a request for an unreadable address is refused, not fatal', async () => {
 
 test('the WebSocket follows the same rules', async () => {
   const { base } = await setup();
-  const connect = (headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
-    const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers });
+  const connect = (headers: Record<string, string>, query = '') => new Promise<number>((resolve, reject) => {
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws' + query, { headers });
     ws.on('open', () => { ws.close(); resolve(101); });
     ws.on('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode!); });
     ws.on('error', reject);
@@ -576,6 +576,18 @@ test('the WebSocket follows the same rules', async () => {
   assert.equal(await connect({ Origin: 'file://' }), 101);
   assert.equal(await connect({ Origin: base }), 101);
   assert.equal(await connect({}), 101);
+  // iCUE's browser sends "file://" when it fetches but "null" here (seen live): it shows a ticket that only a
+  // page we answer can read.
+  const t = await fetch(base + '/api/ws-ticket', { headers: { Origin: 'file://' } });
+  assert.equal(t.headers.get('cache-control'), 'no-store');
+  const { ticket } = await t.json() as { ticket: string };
+  assert.match(ticket, /^[0-9a-f]{32}$/);
+  assert.equal(await connect({ Origin: 'null' }, `?ticket=${ticket}`), 101);
+  assert.equal(await connect({ Origin: 'null' }, '?ticket='), 403);
+  assert.equal(await connect({ Origin: 'null' }, `?ticket=${'0'.repeat(32)}`), 403);
+  assert.equal(await connect({ Origin: 'https://evil.example' }, `?ticket=${ticket}`), 403);
+  assert.equal(await connect({ Origin: 'null', Host: 'evil.example' }, `?ticket=${ticket}`), 403);
+  assert.equal((await fetch(base + '/api/ws-ticket', { headers: { Origin: 'null' } })).status, 403, 'a sandboxed iframe gets no ticket');
 });
 
 test('changing the UniFi console address clears both keys', async () => {

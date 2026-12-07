@@ -7,8 +7,23 @@ export function backoffMs(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** attempt);
 }
 
+/**
+ * The server's WebSocket address, with the ticket it asks for: iCUE's browser opens WebSockets with Origin "null", as
+ * any website's sandboxed iframe can, so the server wants proof that we could read from it first.
+ */
+export async function socketUrl(serverUrl: string, fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<string> {
+  const url = `${serverUrl.replace(/^http/, 'ws')}/ws`;
+  try {
+    const r = await fetchImpl(`${serverUrl}/api/ws-ticket`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const { ticket } = await r.json() as { ticket?: unknown };
+    if (r.ok && typeof ticket === 'string') return `${url}?ticket=${encodeURIComponent(ticket)}`;
+  } catch { /* the server is down, or older: try without */ }
+  return url;
+}
+
 interface ConnectionOpts {
-  url: string;
+  /** the address, or how to get it (asked before every attempt) */
+  url: string | (() => Promise<string>);
   sched: Scheduler;
   WebSocketImpl?: typeof WebSocket;
   onOpen(): void;
@@ -67,10 +82,16 @@ export class Connection {
 
   private open(): void {
     if (this.closed) return;
+    const { url } = this.opts;
+    if (typeof url === 'string') { this.connect(url); return; }
+    url().then((u) => { if (!this.closed && !this.ws) this.connect(u); }, () => this.scheduleReconnect());
+  }
+
+  private connect(url: string): void {
     const Impl = this.opts.WebSocketImpl ?? WebSocket;
     let ws: WebSocket;
     try {
-      ws = new Impl(this.opts.url);
+      ws = new Impl(url);
     } catch {
       this.scheduleReconnect();
       return;

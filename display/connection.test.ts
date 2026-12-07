@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backoffMs, Connection } from './connection.ts';
+import { backoffMs, Connection, socketUrl } from './connection.ts';
 import { FakeScheduler } from './testing/fake-scheduler.ts';
 import type { ClientMessage, ServerMessage } from '../shared/protocol.ts';
 
@@ -113,4 +113,35 @@ test('constructor throwing schedules a reconnect', () => {
   conn.start();
   sched.advance(1000);
   assert.equal(calls, 2);
+});
+
+// ---- the ticket (the server refuses iCUE's WebSocket without one) ----
+const answer = (status: number, body: unknown) => (async () => Response.json(body, { status })) as unknown as typeof fetch;
+test('socketUrl: the server\'s ticket, or the plain address when there is none', async () => {
+  const asked: string[] = [];
+  const ok = (async (u: string) => { asked.push(u); return Response.json({ ticket: 'ab12' }); }) as unknown as typeof fetch;
+  assert.equal(await socketUrl('http://x:1', ok), 'ws://x:1/ws?ticket=ab12');
+  assert.deepEqual(asked, ['http://x:1/api/ws-ticket']);
+  assert.equal(await socketUrl('http://x:1', answer(404, { error: 'not found' })), 'ws://x:1/ws');   // an older server
+  assert.equal(await socketUrl('http://x:1', answer(200, {})), 'ws://x:1/ws');
+  assert.equal(await socketUrl('http://x:1', (async () => { throw new TypeError('down'); }) as unknown as typeof fetch), 'ws://x:1/ws');
+});
+
+test('a new address is asked for at every attempt (a restarted server has a new ticket)', async () => {
+  FakeWS.instances = [];
+  const sched = new FakeScheduler();
+  let n = 0;
+  const conn = new Connection({ url: async () => `ws://x/ws?ticket=${++n}`, sched, WebSocketImpl: FakeWS as unknown as typeof WebSocket, onOpen() {}, onMessage() {} });
+  const settle = () => new Promise((r) => setImmediate(r));
+  conn.start();
+  await settle();
+  FakeWS.instances.at(-1)!.drop();
+  sched.advance(1000);
+  await settle();
+  assert.deepEqual(FakeWS.instances.map((w) => w.url), ['ws://x/ws?ticket=1', 'ws://x/ws?ticket=2']);
+  FakeWS.instances.at(-1)!.drop();
+  sched.advance(2000);
+  conn.close();   // closed while the address is on its way
+  await settle();
+  assert.equal(FakeWS.instances.length, 2);
 });

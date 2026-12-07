@@ -3,7 +3,7 @@
 import css from './main.css';
 import dseg7 from './fonts/DSEG7Classic-Bold.woff2';   // the Digital watch theme's numerals (SIL OFL, see fonts/)
 import { Rotation, type Scheduler } from './rotation.ts';
-import { Connection } from './connection.ts';
+import { Connection, socketUrl } from './connection.ts';
 import { loadCachedConfig, saveCachedConfig } from './config-cache.ts';
 import { captureGlobalErrors, createLogger } from './log.ts';
 import { collectChanged, mockSensorSource, pluginSensorSource, serverSensorSource, waitForSensorPlugin, type SensorSource } from './sensors.ts';
@@ -266,7 +266,7 @@ function startThumb(theme: unknown, follow: boolean): void {
 /** The LCD (or a desktop dev display): connect, report, cache. */
 function startDisplay(): void {
   connection = new Connection({
-    url: `${boot.serverUrl.replace(/^http/, 'ws')}/ws`,
+    url: () => socketUrl(boot.serverUrl),
     sched,
     onOpen() {
       send({

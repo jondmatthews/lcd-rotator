@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -38,10 +39,10 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // Every request and WebSocket must come from somewhere we trust (see access.ts). Writes are stricter still: only the
 // control page this server serves (same origin) and non-browser tools (no Origin), never the widget.
 const refused = new Set<string>();
-function accessAllowed(req: http.IncomingMessage, config: AppConfig): boolean {
+function accessAllowed(req: http.IncomingMessage, config: AppConfig, hasTicket = false): boolean {
   const { host, origin } = req.headers;
-  if (hostAllowed(host, config.allowedHosts) && originAllowed(origin, host!, config.allowNullOrigin)) return true;
-  const who = `origin ${JSON.stringify(origin)} (host ${JSON.stringify(host)})`;
+  if (hostAllowed(host, config.allowedHosts) && originAllowed(origin, host!, config.allowNullOrigin || hasTicket)) return true;
+  const who = `${req.headers.upgrade ? 'WebSocket, ' : ''}origin ${JSON.stringify(origin)} (host ${JSON.stringify(host)})`;
   if (!refused.has(who) && refused.size < 100) { refused.add(who); console.warn(`request refused: ${who}`); }
   return false;
 }
@@ -130,6 +131,8 @@ export interface ServerOpts {
 
 export function createServer(opts: ServerOpts): http.Server {
   const { config, store, hub, bundle, slideServers } = opts;
+  // Lets the widget open its WebSocket, whose Origin alone ("null") doesn't tell it from a website's sandboxed iframe.
+  const wsTicket = crypto.randomBytes(16).toString('hex');
   const fetchImpl = opts.fetchImpl ?? fetch;
   const normalizeImage = opts.normalizeImage ?? ((b: Buffer) => realNormalizeImage(b, { ffmpegPath: config.ffmpegPath }));
   const bgDir = path.join(config.dataDir, 'backgrounds');
@@ -303,6 +306,8 @@ export function createServer(opts: ServerOpts): http.Server {
         });
         return void res.end(data);
       }
+      case 'GET /api/ws-ticket':
+        return sendJson(res, 200, { ticket: wsTicket });
       case 'GET /api/state':
         return sendJson(res, 200, {
           config: store.getConfig(), clients: hub.clients(), current: hub.current(),
@@ -420,8 +425,9 @@ export function createServer(opts: ServerOpts): http.Server {
   server.on('close', () => { for (const part of slideServers.values()) { try { part.close?.(); } catch { /* stopping anyway */ } } });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});   // a client that hangs up mid-refusal must not take the server down
-    if (!accessAllowed(req, config)) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; }
-    if (URL.parse(req.url ?? '/', 'http://x')?.pathname === '/ws') hub.handleUpgrade(req, socket, head);
+    const url = URL.parse(req.url ?? '/', 'http://x');
+    if (!accessAllowed(req, config, url?.searchParams.get('ticket') === wsTicket)) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; }
+    if (url?.pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();
   });
   return server;

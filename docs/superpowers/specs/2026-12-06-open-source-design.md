@@ -37,7 +37,12 @@ For every HTTP request and WebSocket upgrade:
 - **Origin** must be absent, the server's own, or `file://` (iCUE's widget page). Anything else: 403, no CORS headers.
 - `ALLOW_NULL_ORIGIN=1` also accepts `null`, for the smoke test only: desktop Chrome sends it for `file://` pages.
 
-Risk: iCUE's WebSocket Origin hasn't been observed. Check on the real LCD before calling it done.
+Seen on the real LCD (2026-12-06): iCUE fetches with Origin `file://` but opens its WebSocket with `null`. So the
+display first fetches `/api/ws-ticket`, which only an allowed page can read, and opens `/ws?ticket=…`; a WebSocket with
+the right ticket may have Origin `null`. The ticket is random and changes when the server restarts.
+
+Upgrading a running LCD: one still on display code from before the ticket can't connect to be told to reload. Run the
+new server once with `ALLOW_NULL_ORIGIN=1`, let the LCD reload, then run it without.
 
 ## Everything else
 

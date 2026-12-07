@@ -23,7 +23,8 @@ export function hostAllowed(host: string | undefined, extra: readonly string[]):
 /**
  * May a page with this Origin read from the server? The widget (iCUE's browser sends "file://"), the control page
  * (same origin) and non-browser tools (no Origin). Not "null": any website can send that from a sandboxed iframe.
- * `allowNull` is for the smoke test, whose desktop Chrome sends it for file:// pages.
+ * `allowNull` is for a WebSocket with a ticket (iCUE's browser sends "null" there), and for the smoke test, whose
+ * desktop Chrome sends it for file:// pages.
  */
 export function originAllowed(origin: string | undefined, host: string, allowNull: boolean): boolean {
   return origin === undefined || origin === 'file://' || origin === `http://${host}` || origin === `https://${host}`
