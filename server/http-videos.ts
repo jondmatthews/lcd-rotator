@@ -20,9 +20,9 @@ export interface VideoRouteDeps {
   jobs: VideoJobs;
   hub: Hub;
   dataDir: string;
-  /** yt-dlp's version (cached; null when it can't run) and whether it's the server's own copy */
   /** whether YouTube downloads are on (YOUTUBE=1) */
   youtube: boolean;
+  /** yt-dlp's version (cached; null when it can't run) and whether it's the server's own copy */
   ytdlpInfo(): Promise<{ version: string | null; managed: boolean }>;
   updateYtdlp(): Promise<string>;
   /** A slide type's default settings (for a Video slide added from the Videos page). */

@@ -68,7 +68,7 @@ function recordingFfmpeg(): { path: string; log: () => string; dir: string } {
   fs.writeFileSync(dir + '/ffmpeg', `#!/bin/sh
 echo "args: $*" >> "${log}"
 echo "start: $(date +%s%N 2>/dev/null || date +%s)" >> "${log}"
-/usr/bin/time -l ffmpeg "$@" 2>> "${log}"
+${isMac ? '/usr/bin/time -l ' : ''}ffmpeg "$@" 2>> "${log}"
 code=$?
 echo "end: $(date +%s%N 2>/dev/null || date +%s)" >> "${log}"
 exit $code

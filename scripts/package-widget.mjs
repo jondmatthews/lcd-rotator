@@ -1,6 +1,7 @@
 // Packages widget/ into dist/widget/lcd-rotator.icuewidget with the server host(s) baked in.
 //   SERVER_HOSTS  required: the names and addresses the PC reaches this server at, comma-separated
 //   SERVER_PORT   default 8787
+//   WIDGET_OUT    folder for the package, inside dist/ (default widget)
 // The first host becomes the default `serverUrl`; every host gets a url permission.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,7 +22,7 @@ const serverUrl = `http://${hosts[0]}:${port}`;
 
 const src = path.join(root, 'widget');
 const staging = path.join(root, 'dist/widget-src');
-const outDir = path.join(root, 'dist/widget');
+const outDir = path.join(root, 'dist', process.env.WIDGET_OUT ?? 'widget');
 const outFile = path.join(outDir, 'lcd-rotator.icuewidget');
 
 fs.rmSync(staging, { recursive: true, force: true });

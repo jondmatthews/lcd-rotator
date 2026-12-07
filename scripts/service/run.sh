@@ -5,6 +5,7 @@ set -u
 export PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin
 repo=${0:A:h:h:h}
 name=lcd-rotator
+mkdir -p "$repo/data"
 
 container system start >/dev/null 2>&1 || true        # the container service (no-op when already running)
 container stop "$name" >/dev/null 2>&1 || true         # a leftover from a crash or an earlier run

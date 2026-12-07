@@ -24,7 +24,6 @@ trap 'rm -rf "$ctx"' EXIT
 git archive HEAD | tar -x -C "$ctx"
 container build -t lcd-rotator:latest \
   --build-arg "SERVER_HOSTS=${SERVER_HOSTS:?set it in deploy.env}" \
-  --build-arg "SERVER_PORT=${SERVER_PORT:-8787}" \
   --build-arg "YOUTUBE=${YOUTUBE:-0}" \
   --build-arg "ALLOWED_HOSTS=${ALLOWED_HOSTS:-}" \
   "$ctx"

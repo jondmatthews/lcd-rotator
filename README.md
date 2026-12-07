@@ -14,7 +14,7 @@ page on your phone or computer.
 | ![Home network](docs/screenshots/slide-unifi-network.png) | ![Ambient](docs/screenshots/slide-ambient.png) |
 
 Those use made-up data. There are also slides for [NASA's picture of the day](https://apod.nasa.gov/), your photos, your
-videos and UniFi Protect cameras.
+videos and UniFi Protect cameras. The radar covers the US only.
 
 ## Control it from anywhere in the house
 
@@ -95,7 +95,7 @@ All optional, as environment variables:
 | `ALLOWED_HOSTS` | none | Public host names to answer to (see Security). |
 | `YOUTUBE` | off | `1` turns on adding videos by YouTube link, and playlists that fill themselves with movie trailers. Needs [yt-dlp](https://github.com/yt-dlp/yt-dlp). Downloading may be against YouTube's terms, so that's your call. In a container, set it when building: `--build-arg YOUTUBE=1`. |
 
-UniFi, NASA and TMDB keys go in the control page's Settings.
+UniFi and NASA keys go in the control page's Settings, as does a TMDB key when YouTube is on.
 
 ## Security
 
@@ -116,6 +116,8 @@ npm run typecheck
 npm run smoke          # the whole thing in headless Chrome
 npm run screenshots    # retake the pictures on this page
 ```
+
+The last two look for Chrome where a Mac keeps it. Elsewhere, set `CHROME_PATH`.
 
 The design notes and plans behind each feature are in [docs/superpowers](docs/superpowers). I built this with
 [Claude Code](https://claude.com/claude-code).

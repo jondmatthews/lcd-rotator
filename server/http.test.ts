@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
@@ -535,6 +536,30 @@ test('a public host name pointed at this server (DNS rebinding) is refused', asy
   assert.equal(await withHost(base, 'PATCH', '/api/prefs', { Host: 'evil.example', Origin: 'http://evil.example', 'Content-Type': 'application/json' }, '{"theme":"signal"}'), 403);
   assert.equal(store.getConfig().prefs.theme, 'instrument');
   assert.equal(await withHost(base, 'GET', '/api/state', { Host: 'mini.local:8787' }), 200);
+});
+
+test('another website can\'t show the control page in a frame (and trick you into clicking it)', async () => {
+  const { base } = await setup();
+  for (const p of ['/control/', '/display/thumb.html', '/nope']) {
+    const r = await fetch(base + p);
+    assert.equal(r.headers.get('x-frame-options'), 'SAMEORIGIN', p);   // same origin: the theme cards' previews
+    assert.equal(r.headers.get('content-security-policy'), "frame-ancestors 'self'", p);
+  }
+});
+
+test('a request for an unreadable address is refused, not fatal', async () => {
+  const { base } = await setup();
+  const { port } = new URL(base);
+  for (const extra of ['', 'Connection: Upgrade\r\nUpgrade: websocket\r\n']) {
+    await new Promise<void>((resolve) => {
+      const sock = net.connect(Number(port), '127.0.0.1', () => sock.write(`GET // HTTP/1.1\r\nHost: 127.0.0.1\r\n${extra}\r\n`));
+      sock.setTimeout(1000, () => sock.destroy());
+      sock.on('data', () => sock.destroy());
+      sock.on('error', () => {});
+      sock.on('close', () => resolve());
+    });
+    assert.equal((await fetch(base + '/api/state')).status, 200);
+  }
 });
 
 test('the WebSocket follows the same rules', async () => {

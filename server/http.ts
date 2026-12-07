@@ -381,6 +381,9 @@ export function createServer(opts: ServerOpts): http.Server {
   }
 
   const server = http.createServer((req, res) => {
+    // Only our own pages may frame ours: a hidden frame could turn clicks on another website into changes here.
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
     if (!accessAllowed(req, config)) { sendJson(res, 403, { error: 'refused: see "Security" in the README (ALLOWED_HOSTS adds a host name)' }); req.resume(); return; }
     cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
@@ -418,7 +421,7 @@ export function createServer(opts: ServerOpts): http.Server {
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});   // a client that hangs up mid-refusal must not take the server down
     if (!accessAllowed(req, config)) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; }
-    if (new URL(req.url ?? '/', 'http://x').pathname === '/ws') hub.handleUpgrade(req, socket, head);
+    if (URL.parse(req.url ?? '/', 'http://x')?.pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();
   });
   return server;
