@@ -44,7 +44,7 @@ const pageUrl = `${pathToFileURL(widgetPage).href}?server=${encodeURIComponent(b
 let server = null;
 function startServer() {
   server = spawn(process.execPath, ['server/main.ts'], {
-    cwd: root, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, OPEN_METEO_URL: meteoUrl, YTDLP_PATH: fakeYtdlp }, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, OPEN_METEO_URL: meteoUrl, YTDLP_PATH: fakeYtdlp, ALLOW_NULL_ORIGIN: '1' }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (d) => { if (process.env.SMOKE_VERBOSE) process.stdout.write(`[server] ${d}`); });
   server.stderr.on('data', (d) => process.stderr.write(`[server] ${d}`));

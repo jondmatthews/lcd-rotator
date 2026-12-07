@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { hostAllowed, originAllowed } from './access.ts';
 import type { AppConfig } from './config.ts';
 import { ClientGone, HttpError, readJson, sendJson } from './http-util.ts';
 import { handleVideos } from './http-videos.ts';
@@ -34,27 +35,22 @@ const CONTROL_TYPES: Record<string, string> = {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// Reads are open to any origin: the widget runs from a file:// page (Origin "null") on the PC. Writes are not:
-// only the control page this server serves (same origin) and non-browser tools (no Origin) may change things,
-// so a random website can't upload images, change settings or command the LCD.
-// Private reads (camera snapshots, photos, the home network, integration settings) are not open to any origin:
-// only the widget (Origin "file://" in iCUE, "null" elsewhere), the control page (same origin) and non-browser tools may read them.
-const PRIVATE = /^\/api\/(integrations|slides\/(unifi-camera|unifi-network|photo-frame))(\/|$)/;
+// Every request and WebSocket must come from somewhere we trust (see access.ts). Writes are stricter still: only the
+// control page this server serves (same origin) and non-browser tools (no Origin), never the widget.
 const refused = new Set<string>();
+function accessAllowed(req: http.IncomingMessage, config: AppConfig): boolean {
+  const { host, origin } = req.headers;
+  if (hostAllowed(host, config.allowedHosts) && originAllowed(origin, host!, config.allowNullOrigin)) return true;
+  const who = `origin ${JSON.stringify(origin)} (host ${JSON.stringify(host)})`;
+  if (!refused.has(who) && refused.size < 100) { refused.add(who); console.warn(`request refused: ${who}`); }
+  return false;
+}
+/** For a request accessAllowed let through: a page on another origin (the widget) may read the answer. */
 function cors(req: http.IncomingMessage, res: http.ServerResponse): void {
+  res.setHeader('Vary', 'Origin');
   const origin = req.headers.origin;
-  if (PRIVATE.test(new URL(req.url ?? '/', 'http://x').pathname)) {
-    const host = req.headers.host ?? '';
-    // the widget is a local page: iCUE's browser sends Origin "file://" (other file:// pages send "null")
-    const local = origin === undefined || origin === 'null' || origin === 'file://';
-    const own = local || origin === `http://${host}` || origin === `https://${host}`;
-    if (!own) {   // no CORS headers: another website can't read the answer
-      if (!refused.has(origin)) { refused.add(origin); console.warn(`private route refused for origin ${JSON.stringify(origin)} (host ${host})`); }
-      return;
-    }
-    res.setHeader('Access-Control-Allow-Origin', local ? '*' : origin);
-    res.setHeader('Vary', 'Origin');
-  } else res.setHeader('Access-Control-Allow-Origin', '*');
+  if (origin === undefined) return;
+  res.setHeader('Access-Control-Allow-Origin', origin === 'file://' || origin === 'null' ? '*' : origin);
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', '*');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
@@ -372,6 +368,7 @@ export function createServer(opts: ServerOpts): http.Server {
   }
 
   const server = http.createServer((req, res) => {
+    if (!accessAllowed(req, config)) { sendJson(res, 403, { error: 'refused: see "Security" in the README (ALLOWED_HOSTS adds a host name)' }); req.resume(); return; }
     cors(req, res);
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
     if (crossSiteWrite(req)) { sendJson(res, 403, { error: 'changes are only accepted from this server\'s own control page' }); req.resume(); return; }
@@ -406,6 +403,8 @@ export function createServer(opts: ServerOpts): http.Server {
   }
   server.on('close', () => { for (const part of slideServers.values()) { try { part.close?.(); } catch { /* stopping anyway */ } } });
   server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});   // a client that hangs up mid-refusal must not take the server down
+    if (!accessAllowed(req, config)) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; }
     if (new URL(req.url ?? '/', 'http://x').pathname === '/ws') hub.handleUpgrade(req, socket, head);
     else socket.destroy();
   });

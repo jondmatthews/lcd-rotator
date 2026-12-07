@@ -18,6 +18,10 @@ export interface AppConfig {
   ytdlpPath: string | null;
   /** TMDB API base for trailer feeds (TMDB_URL; tests and the smoke run point it at a fake) */
   tmdbUrl: string;
+  /** public host names to answer to, besides addresses and local names (ALLOWED_HOSTS, comma-separated; see access.ts) */
+  allowedHosts: string[];
+  /** accept Origin "null" (ALLOW_NULL_ORIGIN=1): the smoke test only */
+  allowNullOrigin: boolean;
 }
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -41,6 +45,8 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     ffprobePath: env.FFPROBE_PATH ?? 'ffprobe',
     ytdlpPath: env.YTDLP_PATH ?? null,
     tmdbUrl: (env.TMDB_URL ?? 'https://api.themoviedb.org/3').replace(/\/+$/, ''),
+    allowedHosts: (env.ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
+    allowNullOrigin: env.ALLOW_NULL_ORIGIN === '1',
     geocodeUrl: (env.OPEN_METEO_GEOCODE_URL ?? 'https://geocoding-api.open-meteo.com').replace(/\/+$/, ''),
   };
 }

@@ -28,3 +28,9 @@ test('video tool paths: env overrides, else found on PATH; yt-dlp null means "de
   const c = loadConfig({ FFMPEG_PATH: '/x/ffmpeg', FFPROBE_PATH: '/x/ffprobe', YTDLP_PATH: '/x/yt-dlp' });
   assert.deepEqual([c.ffmpegPath, c.ffprobePath, c.ytdlpPath], ['/x/ffmpeg', '/x/ffprobe', '/x/yt-dlp']);
 });
+
+test('access: no extra hosts and no "null" origin unless asked for', () => {
+  assert.deepEqual([loadConfig({}).allowedHosts, loadConfig({}).allowNullOrigin], [[], false]);
+  const c = loadConfig({ ALLOWED_HOSTS: ' lcd.Example.com, ,b.test', ALLOW_NULL_ORIGIN: '1' });
+  assert.deepEqual([c.allowedHosts, c.allowNullOrigin], [['lcd.example.com', 'b.test'], true]);
+});

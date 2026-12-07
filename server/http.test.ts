@@ -2,6 +2,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
+import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
@@ -47,10 +48,10 @@ async function setup(bundle = fakeBundle(null), opts: SetupOpts = {}): Promise<{
 
 const json = (body: unknown) => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-test('CORS headers on every response, including 404 and OPTIONS', async () => {
+test('CORS headers on every response to the widget, including 404 and OPTIONS', async () => {
   const { base } = await setup();
-  for (const [p, init, status] of [['/nope', {}, 404], ['/api/commands', { method: 'OPTIONS' }, 204], ['/api/state', {}, 200]] as const) {
-    const r = await fetch(base + p, init);
+  for (const [p, method, status] of [['/nope', 'GET', 404], ['/api/commands', 'OPTIONS', 204], ['/api/state', 'GET', 200]] as const) {
+    const r = await fetch(base + p, { method, headers: { Origin: 'file://' } });
     assert.equal(r.status, status, p);
     assert.equal(r.headers.get('access-control-allow-origin'), '*');
     assert.equal(r.headers.get('access-control-allow-private-network'), 'true');
@@ -416,8 +417,9 @@ test('changes from another website are refused; same-site and non-browser client
   const own = await fetch(base + '/api/prefs', { method: 'PATCH', headers: { Origin: base, 'Content-Type': 'application/json' }, body: '{"theme":"signal"}' });
   assert.equal(own.status, 200);
   assert.equal((await fetch(base + '/api/prefs', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{"theme":"instrument"}' })).status, 200);
-  // reads stay open (the widget runs from a file:// page, Origin "null")
-  assert.equal((await fetch(base + '/api/state', { headers: { Origin: 'null' } })).status, 200);
+  // the widget reads, but doesn't change things
+  assert.equal((await fetch(base + '/api/state', { headers: { Origin: 'file://' } })).status, 200);
+  assert.equal((await fetch(base + '/api/prefs', { method: 'PATCH', headers: { Origin: 'file://', 'Content-Type': 'application/json' }, body: '{"theme":"signal"}' })).status, 403);
 });
 
 test('preflight only offers GET to other origins', async () => {
@@ -499,19 +501,56 @@ test('integrations: keys are write-only, the UniFi host has a default, null clea
   assert.equal(bad.status, 400);
 });
 
-// --- review: private data isn't readable by other websites; keys never follow a new console address ---
-test('cameras, photos, network and integrations are readable only by the widget and the control page', async () => {
+// --- who the server answers (access.ts) ---
+test('reads are for the widget, the control page and non-browser tools', async () => {
   const part: SlideServerPart = { type: 'unifi-camera', async handle() { return { status: 200, body: [] }; } };
   const { base } = await setup(undefined, { slideServers: new Map([['unifi-camera', part]]) });
-  const acao = async (p: string, origin?: string) => (await fetch(base + p, { headers: origin ? { Origin: origin } : {} })).headers.get('access-control-allow-origin');
-  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'https://evil.example'), null);
-  assert.equal(await acao('/api/integrations', 'https://evil.example'), null);
-  // the widget: iCUE's browser sends Origin "file://" (seen live); other file:// pages send "null"
-  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'file://'), '*', 'the widget in iCUE');
-  assert.equal(await acao('/api/slides/unifi-camera/cameras', 'null'), '*', 'a file:// page elsewhere');
-  assert.equal(await acao('/api/state', 'https://evil.example'), '*', 'ordinary reads stay open');
-  const pre = await fetch(base + '/api/slides/unifi-camera/cameras', { method: 'OPTIONS', headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET' } });
-  assert.equal(pre.headers.get('access-control-allow-origin'), null);
+  for (const p of ['/api/state', '/api/integrations', '/api/slides/unifi-camera/cameras', '/display/manifest.json']) {
+    for (const origin of ['https://evil.example', 'null']) {   // "null": any website can send it from a sandboxed iframe
+      for (const method of ['GET', 'OPTIONS']) {
+        const r = await fetch(base + p, { method, headers: { Origin: origin } });
+        assert.equal(r.status, 403, `${method} ${p} from ${origin}`);
+        assert.equal(r.headers.get('access-control-allow-origin'), null);
+      }
+    }
+  }
+  const widget = await fetch(base + '/api/slides/unifi-camera/cameras', { headers: { Origin: 'file://' } });   // what iCUE's browser sends (seen live)
+  assert.deepEqual([widget.status, widget.headers.get('access-control-allow-origin')], [200, '*']);
+  const tool = await fetch(base + '/api/state');
+  assert.deepEqual([tool.status, tool.headers.get('access-control-allow-origin'), tool.headers.get('vary')], [200, null, 'Origin']);
+});
+
+/** A request with a Host header of our choosing (fetch doesn't allow that). */
+function withHost(base: string, method: string, p: string, headers: Record<string, string>, body?: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(base + p, { method, headers }, (res) => { res.resume(); resolve(res.statusCode!); });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('a public host name pointed at this server (DNS rebinding) is refused', async () => {
+  const { base, store } = await setup();
+  assert.equal(await withHost(base, 'GET', '/api/integrations', { Host: 'evil.example' }), 403);
+  assert.equal(await withHost(base, 'PATCH', '/api/prefs', { Host: 'evil.example', Origin: 'http://evil.example', 'Content-Type': 'application/json' }, '{"theme":"signal"}'), 403);
+  assert.equal(store.getConfig().prefs.theme, 'instrument');
+  assert.equal(await withHost(base, 'GET', '/api/state', { Host: 'mini.local:8787' }), 200);
+});
+
+test('the WebSocket follows the same rules', async () => {
+  const { base } = await setup();
+  const connect = (headers: Record<string, string>) => new Promise<number>((resolve, reject) => {
+    const ws = new WebSocket(base.replace('http', 'ws') + '/ws', { headers });
+    ws.on('open', () => { ws.close(); resolve(101); });
+    ws.on('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode!); });
+    ws.on('error', reject);
+  });
+  assert.equal(await connect({ Origin: 'https://evil.example' }), 403);
+  assert.equal(await connect({ Origin: 'null' }), 403);
+  assert.equal(await connect({ Host: 'evil.example' }), 403);
+  assert.equal(await connect({ Origin: 'file://' }), 101);
+  assert.equal(await connect({ Origin: base }), 101);
+  assert.equal(await connect({}), 101);
 });
 
 test('changing the UniFi console address clears both keys', async () => {
