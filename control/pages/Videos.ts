@@ -280,16 +280,16 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
               <${Icon} name="plus" size=${18} />Upload a file
               <input ref=${fileInput} type="file" accept="video/*,.mkv,.webm,.mov,.avi,.ts" class="sr-only" onChange=${onFile} disabled=${uploading !== null} />
             </label>
-            <form class="add-link" onSubmit=${addLink}>
+            ${data?.youtube && html`<form class="add-link" onSubmit=${addLink}>
               <input type="url" inputmode="url" placeholder="Paste a YouTube link (a video or a playlist)" aria-label="YouTube link" value=${link}
                 onInput=${(e: Event) => setLink((e.target as HTMLInputElement).value)} />
               <button type="submit" class="btn" disabled=${adding || !link.trim()}>Add</button>
-            </form>
+            </form>`}
           </div>
           ${uploading !== null && html`<div class="upload-progress"><div class="bar"><i style=${`width:${Math.round(uploading * 100)}%`}></i></div>
             <span class="faint">Uploading ${Math.round(uploading * 100)}%</span></div>`}
           <div class="faint drop-hint">You can also drop a video file anywhere here.</div>
-          ${data && html`<${TrailerFeedPanel} key=${data.playlist} api=${api} playlistId=${data.playlist} feed=${data.trailers ?? null}
+          ${data?.youtube && html`<${TrailerFeedPanel} key=${data.playlist} api=${api} playlistId=${data.playlist} feed=${data.trailers ?? null}
             tmdbConfigured=${data.tmdbConfigured ?? false} now=${Date.now()} onChanged=${() => list.reload()} />`}
         </section>
 
@@ -306,9 +306,9 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
         </section>`}
 
         <section class="card flush" aria-label="Videos">
-          ${data && !shown.length && !pending.length && (data.trailers
+          ${data && !shown.length && !pending.length && (data.youtube && data.trailers
             ? html`<${Empty} title="Trailers on the way">They appear here as they download and convert.<//>`
-            : html`<${Empty} title="No videos yet">Upload a clip, paste a YouTube link, or drop a file here.<//>`)}
+            : html`<${Empty} title="No videos yet">${data.youtube ? 'Upload a clip, paste a YouTube link, or drop a file here.' : 'Upload a clip or drop a file here.'}<//>`)}
           ${data && !shown.length && pending.length > 0 && html`<${Empty} title="Nothing ready yet">Videos appear here once they're converted.<//>`}
           <div class="rows">
             ${shown.map((v, i) => {
@@ -356,9 +356,9 @@ export function Videos(p: { apiImpl?: Api; canPlayVp9?: () => boolean }) {
         ${data && html`<div class="videos-foot faint">
           <span>Videos ${size(data.disk.videosBytes)} · originals ${size(data.disk.sourcesBytes)}</span>
           <span class="spacer"></span>
-          <span>yt-dlp ${data.ytdlp.version ?? 'not found'}</span>
-          <button type="button" class="btn sm ghost" onClick=${updateYtdlp} disabled=${ytBusy}>${ytBusy ? 'Updating…' : 'Update yt-dlp'}</button>
-          ${ytResult && html`<span>${ytResult}</span>`}
+          ${data.youtube && html`<span>yt-dlp ${data.ytdlp.version ?? 'not found'}</span>
+            <button type="button" class="btn sm ghost" onClick=${updateYtdlp} disabled=${ytBusy}>${ytBusy ? 'Updating…' : 'Update yt-dlp'}</button>
+            ${ytResult && html`<span>${ytResult}</span>`}`}
         </div>`}
       </div>
     </div>

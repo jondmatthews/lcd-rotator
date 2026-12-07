@@ -22,6 +22,8 @@ export interface AppConfig {
   allowedHosts: string[];
   /** accept Origin "null" (ALLOW_NULL_ORIGIN=1): the smoke test only */
   allowNullOrigin: boolean;
+  /** YouTube downloads and the trailer feeds that use them (YOUTUBE=1; off by default) */
+  youtube: boolean;
 }
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
@@ -46,6 +48,7 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     ytdlpPath: env.YTDLP_PATH ?? null,
     tmdbUrl: (env.TMDB_URL ?? 'https://api.themoviedb.org/3').replace(/\/+$/, ''),
     allowedHosts: (env.ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
+    youtube: env.YOUTUBE === '1',
     allowNullOrigin: env.ALLOW_NULL_ORIGIN === '1',
     geocodeUrl: (env.OPEN_METEO_GEOCODE_URL ?? 'https://geocoding-api.open-meteo.com').replace(/\/+$/, ''),
   };

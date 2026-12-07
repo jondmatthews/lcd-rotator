@@ -39,9 +39,9 @@ function fakeTools() {
   return { tools, holdNext() { hold = new Promise((r) => { release = r; }); }, release: () => { release(); hold = null; } };
 }
 
-async function setup(opts: { updateYtdlp?: () => Promise<string>; listYoutubePlaylist?: (listId: string) => Promise<PlaylistListing> } = {}) {
+async function setup(opts: { youtube?: boolean; updateYtdlp?: () => Promise<string>; listYoutubePlaylist?: (listId: string) => Promise<PlaylistListing> } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-httpv-'));
-  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0' }), widgetPackagePath: path.join(tmp, 'w'), controlIndexPath: path.join(tmp, 'i.html'),
+  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0', YOUTUBE: opts.youtube === false ? undefined : '1' }), widgetPackagePath: path.join(tmp, 'w'), controlIndexPath: path.join(tmp, 'i.html'),
     controlDistDir: path.join(tmp, 'cd'), geocodeUrl: 'http://geo.test' };
   const store = openStore(path.join(tmp, 'r.db'));
   const hub = createHub({ store });
@@ -464,4 +464,46 @@ test('play-on refuses an unknown playlist, an unknown slide, and a slide that is
   assert.equal((await postJson(base, '/api/playlists/main/play-on', { slideId: 'nope' })).status, 404);
   assert.equal((await postJson(base, '/api/playlists/main/play-on', { slideId: 'clock-1' })).status, 400);
   assert.equal((await postJson(base, '/api/playlists/main/play-on', { slideId: 5 })).status, 400);
+});
+
+// ---- YouTube is opt-in (YOUTUBE=1) ----
+const YT_OFF = { error: 'YouTube downloads are off on this server (set YOUTUBE=1)' };
+test('with YouTube off, nothing can be downloaded; uploads still work', async () => {
+  const { base, store } = await setup({ youtube: false });
+  for (const [method, p, body] of [
+    ['POST', '/api/videos', { url: 'https://youtu.be/oSeQQlaCZgU' }],
+    ['POST', '/api/youtube-playlists/preview', { url: 'https://www.youtube.com/playlist?list=PLx1', playlist: 'main' }],
+    ['POST', '/api/youtube-playlists/import', { videos: [{ id: 'oSeQQlaCZgU', title: 'x' }], playlist: 'main' }],
+    ['POST', '/api/yt-dlp/update', {}],
+    ['PUT', '/api/tmdb', { key: '0123456789abcdef0123456789abcdef' }],
+    ['PUT', '/api/playlists/main/trailers', { fromYear: 1986, toYear: 1986, poolSize: 1, swapsPerDay: 0 }],
+    ['POST', '/api/playlists/main/trailers/refresh', {}],
+  ] as const) {
+    const r = await postJson(base, p, body, method);
+    assert.deepEqual([r.status, await r.json()], [403, YT_OFF], `${method} ${p}`);
+  }
+  assert.deepEqual(store.listVideos(), []);
+  assert.equal((await upload(base, MP4_HEAD)).status, 201);
+  assert.equal((await postJson(base, '/api/playlists/main/trailers', undefined, 'DELETE')).status, 200, 'a feed can still be removed');
+});
+
+test('the pages can tell whether YouTube is on', async () => {
+  for (const youtube of [true, false]) {
+    const { base } = await setup({ youtube });
+    assert.equal((await (await fetch(`${base}/api/videos`)).json()).youtube, youtube);
+    assert.equal((await (await fetch(`${base}/api/state`)).json()).youtube, youtube);
+  }
+});
+
+test('with YouTube off, a video queued while it was on fails and says why', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-httpv-'));
+  const store = openStore(path.join(tmp, 'r.db'));
+  const { id } = store.addVideo({ title: 'x', source: 'youtube', sourceUrl: 'https://youtu.be/oSeQQlaCZgU' });
+  const hub = createHub({ store });
+  const server = createServer({ config: loadConfig({ DATA_DIR: tmp, PORT: '0', YTDLP_PATH: '/nonexistent/yt-dlp' }), store, hub,
+    bundle: { current: () => null, onChange() {}, close() {} }, slideServers: new Map() });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  cleanup.push(async () => { hub.close(); server.closeAllConnections(); await new Promise((r) => server.close(r)); store.close(); });
+  for (let i = 0; i < 100 && store.getVideo(id)!.status !== 'failed'; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([store.getVideo(id)!.status, store.getVideo(id)!.error], ['failed', YT_OFF.error]);
 });

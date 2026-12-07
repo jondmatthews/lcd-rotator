@@ -56,6 +56,14 @@ function cors(req: http.IncomingMessage, res: http.ServerResponse): void {
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
 
+const YOUTUBE_OFF = 'YouTube downloads are off on this server (set YOUTUBE=1)';
+/** A request that would lead to a YouTube download (or update the tool that does it). Removing things is never one. */
+function wantsYoutube(req: http.IncomingMessage, p: string): boolean {
+  if (READS.has(req.method ?? 'GET') || req.method === 'DELETE') return false;
+  return p === '/api/tmdb' || p === '/api/yt-dlp/update' || p.startsWith('/api/youtube-playlists/') || /^\/api\/playlists\/[^/]+\/trailers(\/|$)/.test(p)
+    || (p === '/api/videos' && (req.headers['content-type'] ?? '').startsWith('application/json'));
+}
+
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 function crossSiteWrite(req: http.IncomingMessage): boolean {
   if (READS.has(req.method ?? 'GET')) return false;
@@ -128,14 +136,18 @@ export function createServer(opts: ServerOpts): http.Server {
   const ytdlpBin = () => resolveYtdlp(config.dataDir, config.ytdlpPath);
   const jobs = opts.jobs ?? createVideoJobs({
     store, dataDir: config.dataDir, ffmpegPath: config.ffmpegPath, ffprobePath: config.ffprobePath,
-    tools: { download: (url, dir, o) => downloadVideo(url, dir, { bin: ytdlpBin(), ...o }) },
+    tools: { download: async (url, dir, o) => {
+      if (!config.youtube) throw new VideoError(YOUTUBE_OFF);   // one queued while it was on, or a retry
+      return downloadVideo(url, dir, { bin: ytdlpBin(), ...o });
+    } },
     onConfigChange: () => hub.broadcastConfig(),
   });
   let ytdlpCached: Promise<{ version: string | null; managed: boolean }> | null = null;
   const videoDeps = {
-    store, jobs, hub, dataDir: config.dataDir,
+    store, jobs, hub, dataDir: config.dataDir, youtube: config.youtube,
     slideDefaults: (type: string) => Object.fromEntries((registry.get(type)?.settings ?? []).map((f) => [f.key, f.default])),
     ytdlpInfo: () => (ytdlpCached ??= (async () => {
+      if (!config.youtube) return { version: null, managed: false };
       const bin = ytdlpBin();
       return { version: await ytdlpVersion(bin), managed: bin === path.join(config.dataDir, 'bin', 'yt-dlp') };
     })()),
@@ -239,6 +251,7 @@ export function createServer(opts: ServerOpts): http.Server {
       try { name = decodeURIComponent(url.pathname.slice('/media/backgrounds/'.length)); } catch { throw new HttpError(404, 'not found'); }
       return sendBackgroundFile(res, name);
     }
+    if (!config.youtube && wantsYoutube(req, url.pathname)) throw new HttpError(403, YOUTUBE_OFF);
     if (await handleTrailers(req, res, url, trailerDeps)) return;
     if (await handleIntegrations(req, res, url, { store, testUnifi: () => testUnifi(unifi) })) return;
     if (await handleYoutubePlaylists(req, res, url, playlistImportDeps)) return;
@@ -293,7 +306,7 @@ export function createServer(opts: ServerOpts): http.Server {
       case 'GET /api/state':
         return sendJson(res, 200, {
           config: store.getConfig(), clients: hub.clients(), current: hub.current(),
-          displayVersion: bundle.current()?.version ?? null,
+          displayVersion: bundle.current()?.version ?? null, youtube: config.youtube,
         });
       case 'PUT /api/slides': {
         const body = await readJson(req);
@@ -383,7 +396,7 @@ export function createServer(opts: ServerOpts): http.Server {
   });
   if (!opts.jobs) {
     // The real server: feeds run on their own timer (tests drive them through the routes instead).
-    feeds.start();
+    if (config.youtube) feeds.start();   // off: nothing is fetched, and trailers already here are left alone
     server.on('close', () => { feeds.close(); jobs.close(); });
   }
   // Slide server parts start with what they need from the server, and stop with it.

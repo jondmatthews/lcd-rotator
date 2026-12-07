@@ -45,7 +45,7 @@ async function mount(o: { putSlides?: (v: number, s: SlideInstance[]) => Promise
   const commands: unknown[] = [];
   const api = {
     getSlideTypes: async () => TYPES,
-    getState: async () => ({ config, clients: [], current: null, displayVersion: null }),
+    getState: async () => ({ config, clients: [], current: null, displayVersion: null, youtube: true }),
     getSensors: async () => ({ catalog: [], map: {}, hiddenDevices: [], choices: {} }),
     putSlides: o.putSlides ?? (async (v: number, slides: SlideInstance[]) => {
       puts.push(slides);

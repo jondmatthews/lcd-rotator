@@ -34,3 +34,9 @@ test('access: no extra hosts and no "null" origin unless asked for', () => {
   const c = loadConfig({ ALLOWED_HOSTS: ' lcd.Example.com, ,b.test', ALLOW_NULL_ORIGIN: '1' });
   assert.deepEqual([c.allowedHosts, c.allowNullOrigin], [['lcd.example.com', 'b.test'], true]);
 });
+
+test('YouTube downloads are off unless YOUTUBE=1', () => {
+  assert.equal(loadConfig({}).youtube, false);
+  assert.equal(loadConfig({ YOUTUBE: '0' }).youtube, false);
+  assert.equal(loadConfig({ YOUTUBE: '1' }).youtube, true);
+});

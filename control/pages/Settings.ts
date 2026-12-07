@@ -64,7 +64,7 @@ export function Settings(props: { apiImpl?: Api; pollMs?: number }) {
       </div>
     </section>
 
-    <${TmdbKeyCard} api=${api} />
+    ${state.data?.youtube && html`<${TmdbKeyCard} api=${api} />`}
 
     <${IntegrationsCard} api=${api} />
 

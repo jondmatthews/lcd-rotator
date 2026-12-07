@@ -49,14 +49,14 @@ test('pollInterval: every second while anything is working, else every 10 s', ()
   assert.equal(pollInterval([]), 10_000);
 });
 
-async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Partial<Api>; playlists?: VideosState['playlists']; videoSlides?: VideosState['videoSlides'] } = {}) {
+async function mount(opts: { videos?: VideoInfo[]; canPlay?: boolean; api?: Partial<Api>; playlists?: VideosState['playlists']; videoSlides?: VideosState['videoSlides']; youtube?: boolean } = {}) {
   const win = new Window();
   windows.push(win);
   Object.assign(globalThis, { document: win.document, window: win, Event: win.Event, HTMLElement: win.HTMLElement });
   const root = win.document.createElement('div');
   win.document.body.appendChild(root);
   const calls: unknown[][] = [];
-  let state: VideosState = { videos: opts.videos ?? [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 7, active: null,
+  let state: VideosState = { youtube: opts.youtube ?? true, videos: opts.videos ?? [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 7, active: null,
     playlist: 'main', playlists: opts.playlists ?? [{ id: 'main', name: 'Main', count: 2 }],
     disk: { videosBytes: 120 * 1024 ** 2, sourcesBytes: 340 * 1024 ** 2 }, ytdlp: { version: '2026.10.26', managed: false }, trailers: null, tmdbConfigured: false,
     videoSlides: opts.videoSlides ?? [{ id: 'video-1', enabled: true, playlist: 'main', itemsPerVisit: 1, durationSec: 60 }] };
@@ -419,7 +419,7 @@ test('a playlist with a trailer feed shows it under the playlist bar; Refresh no
   const { root, btn } = await mount({ api: {
     listVideos: async (pl = 'main') => { return { videos: [v('aaaaaaaaaa')], playlistVersion: 7, active: null, playlist: pl,
       playlists: [{ id: 'main', name: 'Main', count: 1 }], disk: { videosBytes: 0, sourcesBytes: 0 }, ytdlp: { version: 'x', managed: false },
-      trailers: feed, tmdbConfigured: true }; },
+      youtube: true, trailers: feed, tmdbConfigured: true }; },
     refreshTrailers: async (pl: string) => { calls.push(['refresh', pl]); return { added: 2, error: null, trailers: feed }; },
   } as Partial<Api> });
   await until(() => /Trailers from TMDB/.test(root.textContent!));
@@ -496,7 +496,7 @@ test('an open row menu stays on its video when a row appears above it', async ()
   const { root, btn, setState, calls } = await mount({ videos: [v('bbbbbbbbbb')] });
   btn(root.querySelector('[data-video="bbbbbbbbbb"]') as any, /^More for/).click();
   await tick();
-  setState({ videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 8, active: null, playlist: 'main', playlists: [{ id: 'main', name: 'Main', count: 2 }],
+  setState({ youtube: true, videos: [v('aaaaaaaaaa'), v('bbbbbbbbbb')], playlistVersion: 8, active: null, playlist: 'main', playlists: [{ id: 'main', name: 'Main', count: 2 }],
     disk: { videosBytes: 0, sourcesBytes: 0 }, ytdlp: { version: 'x', managed: false }, trailers: null, tmdbConfigured: false, videoSlides: [] });
   btn(root, /^Update yt-dlp/).click();   // any action reloads the list
   await until(() => calls.filter((c) => c[0] === 'list').length > 1 && root.querySelectorAll('[data-video]').length === 2);
@@ -504,4 +504,13 @@ test('an open row menu stays on its video when a row appears above it', async ()
   const openMenu = root.querySelector('.menu-pop');
   assert.equal(!!openMenu, true, 'still open');
   assert.equal(openMenu!.closest('[data-video]')!.getAttribute('data-video'), 'bbbbbbbbbb');
+});
+
+test('with YouTube off, the page offers uploads only', async () => {
+  const { root } = await mount({ youtube: false, videos: [] });
+  await tick(50);
+  assert.ok(root.querySelector('input[type="file"]'));
+  assert.ok(!root.querySelector('[aria-label="YouTube link"]'));
+  assert.ok(!root.querySelector('.trailer-feed'));
+  assert.doesNotMatch(root.textContent!, /youtube|yt-dlp|trailer/i);
 });

@@ -18,7 +18,7 @@ const KEY = '0123456789abcdef0123456789abcdef';
 
 async function setup(o: { refuse?: boolean } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-httpt-'));
-  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0' }), controlIndexPath: path.join(tmp, 'i.html'), controlDistDir: path.join(tmp, 'cd') };
+  const config = { ...loadConfig({ DATA_DIR: tmp, PORT: '0', YOUTUBE: '1' }), controlIndexPath: path.join(tmp, 'i.html'), controlDistDir: path.join(tmp, 'cd') };
   const store = openStore(path.join(tmp, 'r.db'));
   const hub = createHub({ store });
   const queued: string[] = [];

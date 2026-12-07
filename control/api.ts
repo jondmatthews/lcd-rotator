@@ -12,13 +12,15 @@ import type {
 export interface SlideTypeInfo { type: string; name: string; description?: string; version: string; settings: SettingField[] }
 export interface ClientInfo { id: number; role: Role; displayVersion: string; loaderVersion: string; bootPath: string; viewport: [number, number]; connectedAt: number }
 export interface CurrentStatus { role: Role; slideId: string | null; paused: boolean; fpsLimit: number | null; videoId?: string | null; video?: VideoPos | null; at: number }
-export interface State { config: DisplayConfig; clients: ClientInfo[]; current: CurrentStatus | null; displayVersion: string | null }
+export interface State { config: DisplayConfig; clients: ClientInfo[]; current: CurrentStatus | null; displayVersion: string | null; youtube: boolean }
 export interface LogEntry { at: number; role: Role; level: 'debug' | 'info' | 'warn' | 'error'; msg: string; data?: unknown }
 export interface SensorsState { catalog: SensorInfo[]; map: SensorMap; hiddenDevices: string[]; choices: Record<SensorRole, RoleChoices> }
 export interface Place { name: string; admin1: string; country: string; lat: number; lon: number }
 
 export interface PlaylistInfo { id: string; name: string; count: number }
 export interface VideosState {
+  /** whether the server downloads from YouTube (its YOUTUBE setting) */
+  youtube: boolean;
   /** the playlist these videos belong to, and every playlist */
   playlist: string;
   playlists: PlaylistInfo[];

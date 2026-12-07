@@ -27,7 +27,7 @@ function state(current: State['current']): State {
     prefs: { sensorUnits: 'C', weatherUnits: 'C', clock24h: false, theme: 'signal' }, sensorMap: {}, backgrounds: {},
     playlists: [{ id: 'main', name: 'Main', items: [item('iron', 'Iron Man (2008)'), item('odys', 'The Odyssey (2026)')] }],
   } as unknown as DisplayConfig;
-  return { config, clients: [{ id: 1, role: 'device', displayVersion: 'x', loaderVersion: 'x', bootPath: 'live', viewport: [1256, 696], connectedAt: 0 }], current, displayVersion: 'x' };
+  return { youtube: true, config, clients: [{ id: 1, role: 'device', displayVersion: 'x', loaderVersion: 'x', bootPath: 'live', viewport: [1256, 696], connectedAt: 0 }], current, displayVersion: 'x' };
 }
 
 async function mount(st: State) {

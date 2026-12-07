@@ -21,6 +21,8 @@ export interface VideoRouteDeps {
   hub: Hub;
   dataDir: string;
   /** yt-dlp's version (cached; null when it can't run) and whether it's the server's own copy */
+  /** whether YouTube downloads are on (YOUTUBE=1) */
+  youtube: boolean;
   ytdlpInfo(): Promise<{ version: string | null; managed: boolean }>;
   updateYtdlp(): Promise<string>;
   /** A slide type's default settings (for a Video slide added from the Videos page). */
@@ -98,7 +100,7 @@ export async function handleVideos(req: http.IncomingMessage, res: http.ServerRe
     });
   };
   const list = async (playlist = 'main') => ({
-    playlist, playlists: store.listPlaylists(),
+    youtube: d.youtube, playlist, playlists: store.listPlaylists(),
     videos: store.listVideos(playlist), playlistVersion: store.playlistVersion(), active: jobs.active(),
     disk: { videosBytes: dirBytes(dirs.media), sourcesBytes: dirBytes(dirs.sources) }, ytdlp: await d.ytdlpInfo(),
     trailers: store.getTrailerFeed(playlist), tmdbConfigured: store.tmdbKey() !== null, videoSlides: videoSlides(),

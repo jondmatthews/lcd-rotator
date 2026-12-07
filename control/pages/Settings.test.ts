@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
-async function mount(prefs: Prefs, backgrounds: Backgrounds = normalizeBackgrounds(undefined)) {
+async function mount(prefs: Prefs, backgrounds: Backgrounds = normalizeBackgrounds(undefined), youtube = true) {
   const win = new Window();
   windows.push(win);
   Object.assign(globalThis, { document: win.document, window: win, Event: win.Event });
@@ -24,7 +24,7 @@ async function mount(prefs: Prefs, backgrounds: Backgrounds = normalizeBackgroun
   const calls: unknown[] = [];
   const state: State = {
     config: { version: 1, slidesVersion: 1, slides: [], prefs, sensorMap: {} as State['config']['sensorMap'], backgrounds, playlists: [] },
-    clients: [], current: null, displayVersion: null,
+    clients: [], current: null, displayVersion: null, youtube,
   };
   const fake = {
     getState: async () => state,
@@ -81,4 +81,10 @@ test('Settings: the weather location is set here, once, for every weather slide'
   (root.querySelector('.place-current button') as unknown as HTMLButtonElement).click();
   await tick();
   assert.deepEqual(calls.at(-1), { location: null });
+});
+
+test('Settings: no Movie trailers card when the server has YouTube off', async () => {
+  const { root } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' }, undefined, false);
+  await tick(50);
+  assert.ok(!root.querySelector('[aria-label="Movie trailers"]'));
 });
