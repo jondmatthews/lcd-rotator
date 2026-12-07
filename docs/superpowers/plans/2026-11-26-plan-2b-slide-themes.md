@@ -18,7 +18,7 @@
 - All text is at least 4.5:1 contrast on its theme's `--bg`.
 - No `alert`/`confirm`/`prompt` (`control/no-popups.test.ts` enforces it).
 - No hardcoded hardware names. Labels are "CPU" and "GPU".
-- Instrument renders exactly as it does at `0e23c67`, apart from the hidden Signal-only elements.
+- Instrument renders exactly as it does at `da81106`, apart from the hidden Signal-only elements.
 - Commits are signed: `SSH_AUTH_SOCK=~/.ssh/agent.sock git commit …`.
 
 ## Review Focus
