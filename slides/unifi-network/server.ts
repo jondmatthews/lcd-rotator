@@ -1,4 +1,4 @@
-// Network (Plan 5): Jon's UniFi gateway through the official Network Integration API. Every 5 s the gateway's
+// Network (Plan 5): the UniFi gateway through the official Network Integration API. Every 5 s the gateway's
 // latest statistics (WAN down/up = its uplink rx/tx); every 30 s the client count; every minute the device list
 // (online / total, and which device is the gateway). 10 minutes of WAN rates are kept for the graph.
 import type { SlidePartContext, SlideServerPart } from '../../server/slide-servers.ts';

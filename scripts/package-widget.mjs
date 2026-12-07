@@ -1,5 +1,5 @@
 // Packages widget/ into dist/widget/lcd-rotator.icuewidget with the server host(s) baked in.
-//   SERVER_HOSTS  comma-separated host names / IPs (default: my-server.internal,192.168.1.50)
+//   SERVER_HOSTS  required: the names and addresses the PC reaches this server at, comma-separated
 //   SERVER_PORT   default 8787
 // The first host becomes the default `serverUrl`; every host gets a url permission.
 import { execFileSync } from 'node:child_process';
@@ -7,10 +7,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
-const hosts = (process.env.SERVER_HOSTS ?? 'my-server.internal,192.168.1.50').split(',').map((h) => h.trim()).filter(Boolean);
+const hosts = (process.env.SERVER_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean);
 const port = Number(process.env.SERVER_PORT ?? 8787);
-if (!hosts.length || !Number.isInteger(port)) {
-  console.error('package-widget: SERVER_HOSTS must list at least one host and SERVER_PORT must be an integer');
+if (!hosts.length) {
+  console.error('package-widget: set SERVER_HOSTS to the name or address the PC reaches this server at, for example:\n  SERVER_HOSTS=192.168.1.50 npm run package:widget');
+  process.exit(1);
+}
+if (!Number.isInteger(port)) {
+  console.error('package-widget: SERVER_PORT must be an integer');
   process.exit(1);
 }
 const serverUrl = `http://${hosts[0]}:${port}`;

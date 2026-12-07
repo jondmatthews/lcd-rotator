@@ -16,7 +16,7 @@ test('roles and labels', () => {
   assert.deepEqual(emptySensorMap(), { cpuTemp: null, cpuLoad: null, gpuTemp: null, gpuLoad: null, coolant: null, pump: null });
 });
 
-test('recommend picks the sensors Jon actually uses', () => {
+test('recommend picks the sensors that matter', () => {
   const m = recommend(catalog);
   assert.equal(byId(m.coolant)?.name, 'iCUE LINK TITAN II: Coolant Temp');
   assert.equal(byId(m.pump)?.name, 'iCUE LINK TITAN II: Pump');

@@ -1,4 +1,4 @@
-// Camera (Plan 5): Jon's UniFi Protect cameras through the server. Lists them for the slide's settings and passes
+// Camera (Plan 5): UniFi Protect cameras through the server. Lists them for the slide's settings and passes
 // snapshots through, fetching each camera at most once a second whatever is watching (and one fetch for
 // requests that arrive together).
 import type { SlidePartContext, SlideServerPart } from '../../server/slide-servers.ts';

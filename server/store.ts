@@ -16,7 +16,7 @@ export class StoreConflict extends StoreError {}
 /** The thing to change doesn't exist (e.g. sliders for a theme with no background image). */
 export class StoreMissing extends StoreError {}
 
-/** map = what the LCD uses (effective); chosen = Jon's explicit picks (null = use the recommendation). */
+/** map = what the LCD uses (effective); chosen = the user's explicit picks (null = use the recommendation). */
 export interface SensorState { map: SensorMap; chosen: SensorMap; hiddenDevices: string[]; catalog: SensorInfo[] }
 
 export interface Store extends VideoStore, TrailerStore {

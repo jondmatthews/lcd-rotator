@@ -1,4 +1,4 @@
-// Which iCUE sensor feeds each stat, and which sensors are worth showing Jon at all.
+// Which iCUE sensor feeds each stat, and which sensors are worth showing at all.
 // iCUE lists every sensor it knows (RAM timings, headset battery, stale duplicates); the
 // control page should show the few that matter.
 import { SENSOR_ROLES, type SensorInfo, type SensorMap, type SensorRole } from './protocol.ts';
@@ -73,7 +73,7 @@ export function choicesFor(role: SensorRole, catalog: SensorInfo[], hiddenDevice
 }
 
 /**
- * What the LCD actually uses: Jon's explicit choice when iCUE reports that sensor, otherwise the
+ * What the LCD actually uses: the user's explicit choice when iCUE reports that sensor, otherwise the
  * recommendation. Choices are never overwritten here, so a sensor that is briefly missing (driver reset,
  * device enumerating late) comes back as soon as iCUE reports it again.
  */

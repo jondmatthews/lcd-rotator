@@ -8,7 +8,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import type { VideoFit } from '../shared/videos.ts';
 
-/** A problem with a video, worded for Jon (shown on the Videos page). */
+/** A problem with a video, worded for the user (shown on the Videos page). */
 export class VideoError extends Error {}
 
 export type Container = 'mov' | 'matroska' | 'avi' | 'mpegts';

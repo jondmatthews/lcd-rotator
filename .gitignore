@@ -1,12 +1,10 @@
 node_modules
 dist/
 data/
+deploy.env
 *.icuewidget
 .DS_Store
 
-# spike: generated artifacts (regenerate with ffmpeg / icuewidget package)
-spike/server/results/
-spike/server/public/videos/
 .superpowers/
 display/slides.generated.ts
 server/slide-servers.generated.ts

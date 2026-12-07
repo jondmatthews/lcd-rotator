@@ -138,7 +138,7 @@ test('changing the years fills with the new range; the old trailers go only as t
   assert.ok(left.every((v) => v.releaseDate.startsWith('199')), JSON.stringify(left));
 });
 
-test('videos Jon added himself are never touched', async () => {
+test('videos the user added are never touched', async () => {
   const s = setup(eighties);
   const mine = s.store.addVideo({ title: 'Mine', source: 'upload', sourceUrl: null, playlistId: s.pl.id });
   s.store.setTrailerFeed(s.pl.id, { ...S80, poolSize: 1, swapsPerDay: 1 });

@@ -44,7 +44,7 @@ Rules:
 - **Draw inside `root` only.** It is a 1256×696 box. Scope your CSS to your own class names.
 - **Use `ctx` for everything outside your box:** settings, prefs (units, 12/24 h), time (`ctx.now()`),
   logging (`ctx.log`), and your server part (`ctx.api(path)`).
-- **Sensors:** `ctx.sensor(role)` gives `{ value, units, name }` for the sensor Jon assigned to a role
+- **Sensors:** `ctx.sensor(role)` gives `{ value, units, name }` for the sensor the user assigned to a role
   (`cpuTemp`, `cpuLoad`, `gpuTemp`, `gpuLoad`, `coolant`, `pump`) or `null` if none; values are strings.
   `ctx.sensors.onChange(cb)` fires at most once a second. Format with `shared/units.ts`.
 - **Videos:** `ctx.media` gives the playlists' playable videos (`items(id)`), the shared "next video"

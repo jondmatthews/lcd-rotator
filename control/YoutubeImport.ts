@@ -1,4 +1,4 @@
-// The dialog for adding a whole YouTube playlist: reads what's in it, says how much that is, lets Jon pick
+// The dialog for adding a whole YouTube playlist: reads what's in it, says how much that is, lets you pick
 // where it goes, then queues the videos. Never the browser's confirm().
 import { html } from 'htm/preact';
 import { useEffect, useState } from 'preact/hooks';

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { hostAllowed, originAllowed } from './access.ts';
 
 test('hosts: addresses and local names are answered', () => {
-  for (const h of ['127.0.0.1:8787', '192.168.0.10', '[::1]:8787', '[fe80::1]', 'LOCALHOST', 'localhost:8787', 'my-server:8787', 'mini.local',
-    'Mini.Local:8787', 'my-server.internal.', 'a.home.arpa']) assert.ok(hostAllowed(h, []), h);
+  for (const h of ['127.0.0.1:8787', '192.168.0.10', '[::1]:8787', '[fe80::1]', 'LOCALHOST', 'localhost:8787', 'mini:8787', 'mini.local',
+    'Mini.Local:8787', 'mini.internal.', 'a.home.arpa']) assert.ok(hostAllowed(h, []), h);
 });
 
 test('hosts: public names are refused, because a website could point one at this server (DNS rebinding)', () => {

@@ -1,6 +1,6 @@
 import type { SlideModule } from '../../display/slide-api.ts';
 
-// Camera: Jon's UniFi Protect cameras, through the server. One camera full screen, a cycle through chosen
+// Camera: UniFi Protect cameras, through the server. One camera full screen, a cycle through chosen
 // cameras, or a grid of up to four. Each tile refreshes its snapshot every 1–5 s (the next picture is loaded
 // before it replaces the current one, so nothing flickers). A camera that stops answering dims with a note.
 const CSS = `

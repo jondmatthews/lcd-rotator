@@ -1,4 +1,4 @@
-// Jon's UniFi console (Plan 5): the official local Integration APIs for Network and Protect, at
+// The UniFi console (Plan 5): the official local Integration APIs for Network and Protect, at
 // https://<host>/proxy/<app>/integration/v1/..., authenticated with an API key per app. The console uses a
 // self-signed certificate, so that check is skipped for this host only (the request is made with its own
 // agent, never the global one).

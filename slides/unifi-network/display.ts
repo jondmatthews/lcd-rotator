@@ -1,7 +1,7 @@
 import type { SlideModule } from '../../display/slide-api.ts';
 import { formatRate } from './format.ts';
 
-// Network: Jon's internet right now (WAN down and up, large) with the last 10 minutes as a graph, and tiles for
+// Network: the internet connection right now (WAN down and up, large) with the last 10 minutes as a graph, and tiles for
 // clients connected, devices online, and the gateway (name, uptime, CPU). Data from the slide's server part.
 const CSS = `
 .un { position: absolute; inset: 0; box-sizing: border-box; padding: 40px 48px; display: grid; grid-template-columns: minmax(0, 1fr) 360px;

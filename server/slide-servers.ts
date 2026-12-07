@@ -24,7 +24,7 @@ export interface SlidePartContext {
   slideIds(): string[];
   /** An uploaded photo as an upright JPEG, aspect kept, ≤ 2400×1600 (rejects anything not JPEG/PNG/WebP). */
   normalizePhoto(b: Buffer): Promise<Buffer>;
-  /** Jon's UniFi console (Settings → Integrations). */
+  /** The UniFi console (Settings → Integrations). */
   unifi: Unifi;
   log(msg: string): void;
 }

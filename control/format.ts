@@ -17,7 +17,7 @@ function compact(n: number): string {
   return n.toLocaleString('en-US', { maximumFractionDigits: digits });
 }
 
-/** A sensor reading as Jon would say it: "56°C", "9%", "2,068 rpm", "1.11 V", "Charging". */
+/** A sensor reading as a person would say it: "56°C", "9%", "2,068 rpm", "1.11 V", "Charging". */
 export function formatReading(s: Pick<SensorInfo, 'type' | 'units' | 'value'>, pref: 'C' | 'F' = 'C'): string {
   const value = s.value ?? '';
   if (value.trim() === '') return DASH;
