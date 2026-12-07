@@ -48,7 +48,7 @@ export function Settings(props: { apiImpl?: Api; pollMs?: number }) {
             ${seg(prefs?.sensorUnits === 'C', '°C', () => set({ sensorUnits: 'C' }))}${seg(prefs?.sensorUnits === 'F', '°F', () => set({ sensorUnits: 'F' }))}</span>
         </div>
         <div class="setting">
-          <div><div class="setting-label">Weather</div><div class="setting-sub">Units for the clock and weather slides</div></div>
+          <div><div class="setting-label">Weather</div><div class="setting-sub">Units for the clock and weather slides. Data from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></div></div>
           <span class="seg" role="group" aria-label="Weather temperature units">
             ${seg(prefs?.weatherUnits === 'C', '°C', () => set({ weatherUnits: 'C' }))}${seg(prefs?.weatherUnits === 'F', '°F', () => set({ weatherUnits: 'F' }))}</span>
         </div>

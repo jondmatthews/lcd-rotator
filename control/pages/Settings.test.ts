@@ -88,3 +88,8 @@ test('Settings: no Movie trailers card when the server has YouTube off', async (
   await tick(50);
   assert.ok(!root.querySelector('[aria-label="Movie trailers"]'));
 });
+
+test('Settings: credits Open-Meteo for the weather (its data licence asks for it)', async () => {
+  const { root } = await mount({ sensorUnits: 'C', weatherUnits: 'F', clock24h: true, theme: 'instrument' });
+  assert.ok(root.querySelector('a[href="https://open-meteo.com/"]'));
+});

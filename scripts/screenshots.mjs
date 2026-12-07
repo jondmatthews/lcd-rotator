@@ -185,15 +185,14 @@ try {
 
   // The control page (its previews are the display itself, so they get the demo data too).
   await snap('system-stats', 'instrument');
-  ANSWERS['clock-weather/weather'].fetchedAt = Date.now();   // these previews run on the real clock
   const control = await browser.newPage();
   await withDemoData(control);
-  for (const [name, hash, w, h] of [['now', 'now', 1180, 820], ['slides', 'slides', 1180, 900], ['themes', 'themes', 1180, 900], ['phone', 'now', 390, 844]]) {
+  for (const [name, w, h] of [['now', 1180, 820], ['phone', 390, 844]]) {
     await control.setViewport({ width: w, height: h, deviceScaleFactor: w < 500 ? 2 : 1 });
     await api('POST', '/api/commands', { name: 'goto', slideId: 'system-stats' });
     await api('POST', '/api/commands', { name: 'resume' });
-    await control.goto(`${base}/control/#/${hash}`);
-    await control.reload();
+    await control.goto('about:blank');   // a new hash alone wouldn't reload the page
+    await control.goto(`${base}/control/#/now`);
     await sleep(5000);   // previews load their own copy of the display
     await control.screenshot({ path: path.join(outDir, `control-${name}.png`) });
     console.log(`  control-${name}.png`);
