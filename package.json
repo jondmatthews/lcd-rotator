@@ -15,6 +15,7 @@
     "dev": "npm run gen:slides && node scripts/build-display.mjs --watch & node --watch server/main.ts",
     "package:widget": "node scripts/package-widget.mjs",
     "smoke": "npm run build:display && npm run build:control && SERVER_HOSTS=${SERVER_HOSTS:-localhost} npm run package:widget && node scripts/smoke.mjs",
+    "screenshots": "npm run build:display && npm run build:control && node scripts/screenshots.mjs",
     "pretest": "npm run -s gen:slides",
     "pretypecheck": "npm run -s gen:slides",
     "build:control": "node scripts/build-control.mjs",
